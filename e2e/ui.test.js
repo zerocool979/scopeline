@@ -131,6 +131,7 @@ async function step(name, fn) {
     s.go('#/'); await s.see('Dasbor'); s.go(ctx.engHash);
     await waitFor(() => !s.button('Mulai pengujian').disabled, 'kedua persetujuan tercatat');
     await s.click('Mulai pengujian'); await waitFor(() => s.q('h1 + div .badge.active, .between .badge.active'), 'status aktif');
+    assert.ok(!s.button('+ Temuan'), 'Project Manager tidak membuat temuan');
     await s.see('Catatan pentester (Markdown)'); await s.see('Catatan tim'); await s.see('Catatan Tester');
   });
 
