@@ -250,7 +250,7 @@ async function step(name, fn) {
     fd.append('file', new Blob([fs.readFileSync(process.env.SAMPLE_DOCX)]), 'sample.docx');
     const up = await api('/report-templates', {method: 'POST', token: writer, form: fd});
     assert.deepEqual(up.validation.unknown, ['unknown_field']);
-    const s = ctx.writer; s.go('#/templates'); await s.see('Templat laporan — Retest');
+    const s = ctx.writer; s.go('#/'); await s.see('Dasbor'); s.go('#/templates'); await s.see('Templat laporan — Retest');
     const card = await waitFor(() => s.q('#tpl-retest'), 'kartu retest');
     await waitFor(() => s.has('uji e2e'), 'baris versi');
     await s.click('Validasi', card); await waitFor(() => s.q('#validation'), 'hasil validasi');
