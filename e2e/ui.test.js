@@ -98,7 +98,7 @@ async function step(name, fn) {
     await s.seeToast('Kredensial tidak valid');
     await s.login('lead', PW);
     await s.see('Dasbor'); await s.see('Menunggu review');
-    assert.deepEqual(s.navLinks().filter(x => ['Templat', 'Log Audit', 'Pengguna'].includes(x)), ['Log Audit']);
+    assert.deepEqual(s.navLinks().filter(x => ['Templat', 'Log Audit', 'Pengguna'].includes(x)), ['Templat', 'Log Audit']);
     ctx.lead = s;  // sesi dipakai ulang pada langkah berikutnya
   });
 
