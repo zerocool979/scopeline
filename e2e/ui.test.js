@@ -98,7 +98,7 @@ async function step(name, fn) {
     await s.seeToast('Kredensial tidak valid');
     await s.login('lead', PW);
     await s.see('Dasbor'); await s.see('Menunggu review');
-    assert.deepEqual(s.navLinks().filter(x => ['Templat', 'Log Audit', 'Pengguna'].includes(x)), ['Templat', 'Log Audit']);
+    assert.deepEqual(s.navLinks().filter(x => ['Templat', 'Log Audit', 'Pengguna'].includes(x)), ['Log Audit']);
     ctx.lead = s;  // sesi dipakai ulang pada langkah berikutnya
   });
 
@@ -244,13 +244,13 @@ async function step(name, fn) {
     assert.equal(s.qa('table img').length, 0); assert.equal(s.win.__pwned, undefined);
   });
 
-  await step('Lead: templat laporan berversi (aktifkan, validasi) & templat catatan', async () => {
-    const lead = (await api('/auth/login', {method: 'POST', body: {username: 'lead', password: PW}})).access_token;
+  await step('Technical Writer: templat laporan berversi (aktifkan, validasi) & templat catatan', async () => {
+    const writer = (await api('/auth/login', {method: 'POST', body: {username: 'writer', password: PW}})).access_token;
     const fd = new FormData(); fd.append('kind', 'retest'); fd.append('notes', 'uji e2e');
     fd.append('file', new Blob([fs.readFileSync(process.env.SAMPLE_DOCX)]), 'sample.docx');
-    const up = await api('/report-templates', {method: 'POST', token: lead, form: fd});
+    const up = await api('/report-templates', {method: 'POST', token: writer, form: fd});
     assert.deepEqual(up.validation.unknown, ['unknown_field']);
-    const s = ctx.lead; s.go('#/templates'); await s.see('Templat laporan — Retest');
+    const s = ctx.writer; s.go('#/templates'); await s.see('Templat laporan — Retest');
     const card = await waitFor(() => s.q('#tpl-retest'), 'kartu retest');
     await waitFor(() => s.has('uji e2e'), 'baris versi');
     await s.click('Validasi', card); await waitFor(() => s.q('#validation'), 'hasil validasi');
