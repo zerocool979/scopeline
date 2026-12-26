@@ -156,7 +156,7 @@ class FindingTemplate(Base):
     impact = Column(Text, default="", nullable=False)
     recommendation = Column(Text, default="", nullable=False)
     cvss_vector = Column(String(512), nullable=False)
-    cvss_version = Column(String(8), default="3.1", nullable=False)
+    cvss_version = Column(String(8), default="4.0", nullable=False)
 
 
 class AuditLog(Base):
