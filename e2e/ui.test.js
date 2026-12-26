@@ -131,6 +131,7 @@ async function step(name, fn) {
     s.go('#/'); await s.see('Dasbor'); s.go(ctx.engHash);
     await waitFor(() => !s.button('Mulai pengujian').disabled, 'kedua persetujuan tercatat');
     await s.click('Mulai pengujian'); await waitFor(() => s.q('h1 + div .badge.active, .between .badge.active'), 'status aktif');
+    assert.ok(!s.button('+ Temuan'), 'Project Manager tidak membuat temuan');
     await s.see('Catatan pentester (Markdown)'); await s.see('Catatan tim'); await s.see('Catatan Tester');
   });
 
@@ -244,20 +245,20 @@ async function step(name, fn) {
     assert.equal(s.qa('table img').length, 0); assert.equal(s.win.__pwned, undefined);
   });
 
-  await step('Lead: templat laporan berversi (aktifkan, validasi) & templat catatan', async () => {
-    const lead = (await api('/auth/login', {method: 'POST', body: {username: 'lead', password: PW}})).access_token;
+  await step('Technical Writer: templat laporan berversi (aktifkan, validasi) & templat catatan', async () => {
+    const writer = (await api('/auth/login', {method: 'POST', body: {username: 'writer', password: PW}})).access_token;
     const fd = new FormData(); fd.append('kind', 'retest'); fd.append('notes', 'uji e2e');
     fd.append('file', new Blob([fs.readFileSync(process.env.SAMPLE_DOCX)]), 'sample.docx');
-    const up = await api('/report-templates', {method: 'POST', token: lead, form: fd});
+    const up = await api('/report-templates', {method: 'POST', token: writer, form: fd});
     assert.deepEqual(up.validation.unknown, ['unknown_field']);
-    const s = ctx.lead; s.go('#/templates'); await s.see('Templat laporan — Retest');
+    const s = await open('writer'); ctx.writer = s; s.go('#/templates'); await s.see('Templat laporan — Retest');
     const card = await waitFor(() => s.q('#tpl-retest'), 'kartu retest');
     await waitFor(() => s.has('uji e2e'), 'baris versi');
     await s.click('Validasi', card); await waitFor(() => s.q('#validation'), 'hasil validasi');
     await s.see('{{unknown_field}}'); await s.see('Penanda {{content}} ada');
     await s.click('Aktifkan', s.q('#tpl-retest')); await s.seeToast('retest v1 diaktifkan');
     await waitFor(() => s.q('#tpl-retest .badge.active'), 'badge aktif');
-    assert.ok(s.has('Templat catatan pentester (.md)') && s.has('Pustaka templat temuan'));
+    assert.ok(!s.has('Templat catatan pentester (.md)') && !s.has('Pustaka templat temuan'));
     s.go(ctx.engHash); await s.see('Laporan');
     s.set(s.q('#rep-kind'), 'retest'); await waitFor(() => s.q('#rep-info').textContent === 'Templat aktif: retest v1', 'info templat aktif');
   });
@@ -267,6 +268,8 @@ async function step(name, fn) {
     const lead = ctx.lead; lead.go('#/'); await lead.see('Menunggu review');
     lead.go(ctx.engHash); await lead.see('Perbandingan pretest vs retest');
     assert.ok(lead.button('Simpan anggota'));
+    lead.go('#/templates'); await lead.see('Templat catatan pentester (.md)');
+    assert.ok(lead.has('Pustaka templat temuan') && !lead.has('Templat laporan — Pretest'));
   });
 
   console.log(`\n${passed} langkah lulus`);

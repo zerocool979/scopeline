@@ -106,12 +106,8 @@ def test_review_workflow(client, tokens):
     review(t, "submit")
     review(rv, "approve")
     assert client.patch(f"/api/findings/{fid}", headers=t, json={"due_date": "2031-01-01"}).json()["review_status"] == "approved"
-    # empat mata: pembuat tidak dapat menyetujui temuannya sendiri, walau Lead
-    f2 = new_finding(client, lead, eid, title="Dibuat Lead")
-    client.post(f"/api/findings/{f2['id']}/review", headers=lead, json={"action": "submit"})
-    r = client.post(f"/api/findings/{f2['id']}/review", headers=lead, json={"action": "approve"})
-    assert r.status_code == 403
-    assert client.post(f"/api/findings/{f2['id']}/review", headers=rv, json={"action": "approve"}).status_code == 200
+    # Project Manager mengelola engagement, bukan membuat atau menyetujui temuan.
+    assert client.post(f"/api/engagements/{eid}/findings", headers=lead, json=FIND).status_code == 403
     # dasbor menghitung status review
     assert "pending_review" in client.get("/api/dashboard", headers=lead).json()
 
@@ -189,11 +185,12 @@ def test_report_template_versioning(client, tokens):
     assert up(tokens["reviewer"], docx_bytes("x")).status_code == 403
     assert up(W, b"PK-bukan-docx").status_code == 422
     v1 = up(W, docx_bytes("v1 {{client}}")).json()  # Technical Writer boleh mengunggah
-    v2 = up(L, docx_bytes("v2 {{client}}")).json()
-    p1 = up(L, docx_bytes("pretest {{client}}"), kind="pretest").json()
+    assert up(L, docx_bytes("v2 {{client}}")).status_code == 403
+    v2 = up(W, docx_bytes("v2 {{client}}")).json()
+    p1 = up(W, docx_bytes("pretest {{client}}"), kind="pretest").json()
     assert (v1["version"], v2["version"], p1["version"]) == (v1["version"], v1["version"] + 1, p1["version"])
     assert v1["created_by"] == "writer" and v1["status"] == "draft"
-    act = lambda tid, h=L: client.post(f"/api/report-templates/{tid}/activate", headers=h)  # noqa: E731
+    act = lambda tid, h=W: client.post(f"/api/report-templates/{tid}/activate", headers=h)  # noqa: E731
     assert act(v1["id"], tokens["tester"]).status_code == 403
     act(v1["id"])
     act(v2["id"])  # v1 -> arsip
@@ -204,12 +201,12 @@ def test_report_template_versioning(client, tokens):
     assert states[v1["version"]] == "active" and states[v2["version"]] == "archived"
     assert client.get("/api/report-templates/active", headers=tokens["tester"]).json()["retest"]["id"] == v1["id"]
     # kind lain tidak terpengaruh
-    assert [t["status"] for t in client.get("/api/report-templates?kind=pretest", headers=L).json()
+    assert [t["status"] for t in client.get("/api/report-templates?kind=pretest", headers=W).json()
             if t["id"] == p1["id"]] == ["draft"]
     # arsip/aktif tidak bisa dihapus; draf bisa
-    assert client.delete(f"/api/report-templates/{v2['id']}", headers=L).status_code == 409
-    v3 = up(L, docx_bytes("v3")).json()
-    assert client.delete(f"/api/report-templates/{v3['id']}", headers=L).status_code == 204
+    assert client.delete(f"/api/report-templates/{v2['id']}", headers=W).status_code == 409
+    v3 = up(W, docx_bytes("v3")).json()
+    assert client.delete(f"/api/report-templates/{v3['id']}", headers=W).status_code == 204
     assert client.get(f"/api/report-templates/{v1['id']}/download", headers=W).status_code == 200
     assert client.get(f"/api/report-templates/{v1['id']}/download", headers=tokens["tester"]).status_code == 403
     assert client.get(f"/api/report-templates/{v1['id']}/validate", headers=W).json()["placeholders"] == ["client"]
@@ -227,10 +224,10 @@ def test_report_template_versioning(client, tokens):
 def test_content_marker_in_template(client, tokens):
     eid = mk_engagement(client, tokens, name="Penanda")
     data = docx_bytes("BAGIAN ATAS {{engagement}}", "{{content}}", "BAGIAN BAWAH")
-    r = client.post("/api/report-templates", headers=tokens["lead"], data={"kind": "pretest"},
+    r = client.post("/api/report-templates", headers=tokens["writer"], data={"kind": "pretest"},
                     files={"file": ("m.docx", data)}).json()
     assert r["validation"]["has_content_marker"] is True and r["validation"]["unknown"] == []
-    client.post(f"/api/report-templates/{r['id']}/activate", headers=tokens["lead"])
+    client.post(f"/api/report-templates/{r['id']}/activate", headers=tokens["writer"])
     assert client.post(f"/api/engagements/{eid}/reports/pretest/approve", headers=tokens["lead"]).status_code == 200
     assert client.post(f"/api/engagements/{eid}/reports/pretest/approve", headers=tokens["reviewer"]).status_code == 200
     paras = text_of(client.get(f"/api/engagements/{eid}/report", headers=tokens["tester"]))

@@ -74,8 +74,10 @@ const act = fn => async (ev) => {
 };
 const sevBadge = s => h('span', {class: 'badge ' + s}, SEV[s] || s);
 const fmtDate = d => d ? String(d).slice(0, 10) : '-';
-const isStaff = () => ['admin', 'lead'].includes(state.user.role);
-const canWrite = () => ['admin', 'lead', 'tester'].includes(state.user.role);
+const isStaff = () => state.user.role === 'lead';
+const canManageMembers = () => ['lead', 'reviewer'].includes(state.user.role);
+const canSeeAudit = () => ['admin', 'lead'].includes(state.user.role);
+const canWrite = () => state.user.role === 'tester';
 const field = (label, input) => h('div', {}, h('label', {}, label), input);
 const opts = (map, sel) => Object.entries(map).map(([k, v]) => h('option', {value: k, selected: k === sel}, v));
 function logout() { sessionStorage.removeItem('scopeline_token'); state.token = null; state.user = null; location.hash = ''; route(); }
@@ -86,7 +88,7 @@ function layout(active, ...content) {
   return [
     h('nav', {}, h('span', {class: 'logo'}, 'SCOPE', h('b', {}, 'LINE')),
       link('', 'Dasbor', 'dash'), link('engagements', 'Engagement', 'eng'),
-      ['admin', 'lead', 'writer'].includes(state.user.role) && link('templates', 'Templat', 'tpl'), isStaff() && link('audit', 'Log Audit', 'audit'),
+      ['lead', 'writer'].includes(state.user.role) && link('templates', 'Templat', 'tpl'), canSeeAudit() && link('audit', 'Log Audit', 'audit'),
       state.user.role === 'admin' && link('users', 'Pengguna', 'users'),
       h('span', {class: 'sp'}), h('span', {class: 'who'}, `${state.user.full_name} (${ROLE[state.user.role]})`),
       link('account', 'Akun', 'acc'), h('a', {href: '#', onclick: e => { e.preventDefault(); logout(); }}, 'Keluar')),
@@ -153,7 +155,7 @@ async function viewEngagements() {
 
 async function viewEngagement(id) {
   const [e, findings, users, notes, noteTpls, activeTpl, cmp] = await Promise.all([api('/engagements/' + id), api('/engagements/' + id + '/findings'),
-    isStaff() ? api('/users') : Promise.resolve([]), canSeeNotes() ? api(`/engagements/${id}/notes`) : Promise.resolve([]),
+    canManageMembers() ? api('/users') : Promise.resolve([]), canSeeNotes() ? api(`/engagements/${id}/notes`) : Promise.resolve([]),
     canSeeNotes() ? api('/note-templates') : Promise.resolve({templates: []}), api('/report-templates/active'),
     api(`/engagements/${id}/comparison?include_unapproved=true`)]);
   const reload = () => viewEngagement(id).catch(x => toast(x.message, true));
@@ -191,7 +193,7 @@ async function viewEngagement(id) {
         h('button', {disabled: state.user.role === 'lead' ? e.roe_approvals?.project_manager?.approved : e.roe_approvals?.engineer_head_offensive_security?.approved, onclick: act(async () => { await api(`/engagements/${id}/roe/approve`, {method: 'POST'}); toast('Persetujuan RoE dicatat'); reload(); })}, 'Setujui RoE'),
         isStaff() ? statusBtns : null),
       h('p', {class: 'muted'}, 'Engagement hanya dapat diaktifkan setelah Project Manager dan Engineer-Head Offensive Security menyetujui RoE. Perubahan scope/RoE membatalkan kedua persetujuan.')),
-    isStaff() && h('div', {class: 'card'}, h('h2', {}, 'Anggota tim'), h('div', {class: 'row'}, checks),
+    canManageMembers() && h('div', {class: 'card'}, h('h2', {}, 'Anggota tim'), h('div', {class: 'row'}, checks),
       h('div', {class: 'actions'}, h('button', {class: 'sec', onclick: act(async (ev) => {
         const ids = [...ev.currentTarget.closest('.card').querySelectorAll('input[type=checkbox]')].filter(c => c.checked).map(c => +c.dataset.id);
         await api(`/engagements/${id}/members`, {method: 'PUT', body: {user_ids: ids}}); toast('Anggota disimpan'); reload();
@@ -386,8 +388,8 @@ function validationBox(v) {
 }
 
 async function viewTemplates() {
-  const staff = isStaff();
-  const [reportTpls, ntpls, tpls] = await Promise.all([api('/report-templates'),
+  const staff = isStaff(), writer = state.user.role === 'writer';
+  const [reportTpls, ntpls, tpls] = await Promise.all([writer ? api('/report-templates') : Promise.resolve([]),
     staff ? api('/note-templates') : Promise.resolve({templates: []}), staff ? api('/finding-templates') : Promise.resolve([])]);
   const reload = () => viewTemplates().catch(x => toast(x.message, true));
   const KIND = {pretest: 'Pretest (laporan awal)', retest: 'Retest (verifikasi)'};
@@ -418,7 +420,8 @@ async function viewTemplates() {
     })}, 'Unggah sebagai draf')),
     h('p', {class: 'muted'}, 'Placeholder: {{client}}, {{engagement}}, {{period}}, {{date}}, {{report_type}}, {{template_version}}, {{status}} (juga di header/footer/tabel). '
       + 'Letakkan {{content}} sendirian pada satu paragraf untuk menentukan posisi isi laporan. Versi lama tetap tersimpan dan dapat di-rollback.'));
-  const parts = [h('h1', {}, 'Templat'), kindCard('pretest'), kindCard('retest'), uploadCard, validationBox(lastValidation)];
+  const parts = [h('h1', {}, 'Templat')];
+  if (writer) parts.push(kindCard('pretest'), kindCard('retest'), uploadCard, validationBox(lastValidation));
   lastValidation = null;
 
   if (staff) {
@@ -469,9 +472,9 @@ async function viewTemplates() {
 const REVIEW = {draft: 'Draf', in_review: 'Menunggu review', approved: 'Disetujui', changes_requested: 'Perlu perubahan'};
 const RESULT = {passed: 'Lulus', failed: 'Gagal', partial: 'Sebagian'};
 const TSTAT = {draft: 'Draf', active: 'Aktif', archived: 'Arsip'};
-const canSeeNotes = () => ['admin', 'lead', 'tester', 'reviewer'].includes(state.user.role);
-const canCreateNote = () => ['admin', 'lead', 'tester'].includes(state.user.role);
-const canManageReportTemplates = () => ['admin', 'lead', 'writer'].includes(state.user.role);
+const canSeeNotes = () => ['lead', 'tester', 'reviewer'].includes(state.user.role);
+const canCreateNote = () => ['lead', 'tester'].includes(state.user.role);
+const canManageReportTemplates = () => state.user.role === 'writer';
 
 function reportCard(id, activeTpl) {
   const kind = h('select', {id: 'rep-kind'}, h('option', {value: 'pretest'}, 'Pretest (laporan awal)'), h('option', {value: 'retest'}, 'Retest (verifikasi)'));
@@ -690,9 +693,9 @@ async function route() {
     if (p[0] === 'engagements' && p[2] === 'findings' && p[3] === 'new') return await viewFinding(null, +p[1]);
     if (p[0] === 'engagements') return await viewEngagement(+p[1]);
     if (p[0] === 'findings') return await viewFinding(+p[1]);
-    if (p[0] === 'templates' && canManageReportTemplates()) return await viewTemplates();
+    if (p[0] === 'templates' && (isStaff() || canManageReportTemplates())) return await viewTemplates();
     if (p[0] === 'notes' && canSeeNotes()) return await viewNote(+p[1]);
-    if (p[0] === 'audit' && isStaff()) return await viewAudit();
+    if (p[0] === 'audit' && canSeeAudit()) return await viewAudit();
     if (p[0] === 'users' && state.user.role === 'admin') return await viewUsers();
     if (p[0] === 'account') return await viewAccount();
     location.hash = '#/';
