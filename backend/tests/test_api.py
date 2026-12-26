@@ -77,7 +77,7 @@ def test_roe_gating(client, tokens):
         "name": "Gating", "client": "X", "scope": "s", "start_date": "2026-01-01",
         "end_date": "2026-02-01", "roe_text": "r"})
     eid = r.json()["id"]
-    client.put(f"/api/engagements/{eid}/members", headers=lead, json={"user_ids": [tokens["ids"]["reviewer"]]})
+    client.put(f"/api/engagements/{eid}/members", headers=lead, json={"user_ids": [tokens["ids"]["tester"], tokens["ids"]["reviewer"]]})
     assert r.json()["roe_approved"] is False
     assert client.post(f"/api/engagements/{eid}/status", headers=lead, json={"status": "active"}).status_code == 409
     assert client.post(f"/api/engagements/{eid}/roe/approve", headers=tokens["tester"]).status_code == 403
@@ -88,7 +88,7 @@ def test_roe_gating(client, tokens):
     # mengubah RoE membatalkan persetujuan dan menjeda pengujian
     r = client.patch(f"/api/engagements/{eid}", headers=lead, json={"roe_text": "baru"}).json()
     assert r["roe_approved"] is False and r["status"] == "draft"
-    assert client.post(f"/api/engagements/{eid}/findings", headers=lead, json=FIND).status_code == 409
+    assert client.post(f"/api/engagements/{eid}/findings", headers=tokens["tester"], json=FIND).status_code == 409
     assert client.post(f"/api/engagements/{eid}/roe/approve", headers=lead).json()["roe_approved"] is False
     assert client.post(f"/api/engagements/{eid}/roe/approve", headers=tokens["reviewer"]).json()["roe_approved"] is True
     assert client.post(f"/api/engagements/{eid}/status", headers=lead, json={"status": "active"}).status_code == 200
@@ -170,8 +170,7 @@ def test_evidence_upload_rules(client, tokens, eng):
     assert d.headers["content-disposition"].startswith("attachment")
     assert client.get(f"/api/evidence/{ev['id']}/download", headers=tokens["tester2"]).status_code == 404
     assert client.get(f"/api/evidence/{ev['id']}/download", headers=tokens["admin"]).status_code == 403
-    admin_finding = client.get(f"/api/findings/{fid}", headers=tokens["admin"]).json()
-    assert admin_finding["evidence"] == []
+    assert client.get(f"/api/findings/{fid}", headers=tokens["admin"]).status_code == 404
     assert client.delete(f"/api/evidence/{ev['id']}", headers=t).status_code == 204
 
 
@@ -238,19 +237,20 @@ def test_report_docx_and_template(client, tokens, eng):
     up = lambda h, name="t.docx", data=None, kind="pretest": client.post(  # noqa: E731
         "/api/report-templates", headers=h, data={"kind": kind, "notes": "uji"}, files={"file": (name, data or b.getvalue())})
     assert up(tokens["tester"]).status_code == 403
-    assert up(tokens["lead"], name="t.txt").status_code == 415
-    assert up(tokens["lead"], data=b"bukan docx").status_code == 422
-    assert up(tokens["lead"], kind="xx").status_code == 422
-    r = up(tokens["lead"])
+    assert up(tokens["lead"]).status_code == 403
+    assert up(tokens["writer"], name="t.txt").status_code == 415
+    assert up(tokens["writer"], data=b"bukan docx").status_code == 422
+    assert up(tokens["writer"], kind="xx").status_code == 422
+    r = up(tokens["writer"])
     assert r.status_code == 201 and r.json()["version"] == 1 and r.json()["status"] == "draft"
     assert r.json()["validation"]["unknown"] == ["foo"]
     tid = r.json()["id"]
-    assert client.post(f"/api/report-templates/{tid}/activate", headers=tokens["lead"]).json()["status"] == "active"
+    assert client.post(f"/api/report-templates/{tid}/activate", headers=tokens["writer"]).json()["status"] == "active"
     assert client.post(f"/api/engagements/{eng}/reports/pretest/approve", headers=tokens["lead"]).status_code == 200
     assert client.post(f"/api/engagements/{eng}/reports/pretest/approve", headers=tokens["reviewer"]).status_code == 200
     r = client.get(f"{base}?format=docx", headers=t)
     assert "LAPORAN PT ACME (fiktif) - Uji Fiktif ACME [v1] {{foo}}" in text_of(r)
-    assert client.delete(f"/api/report-templates/{tid}", headers=tokens["lead"]).status_code == 409  # aktif
+    assert client.delete(f"/api/report-templates/{tid}", headers=tokens["writer"]).status_code == 409  # aktif
 
 
 def test_report_pdf(client, tokens, eng):
