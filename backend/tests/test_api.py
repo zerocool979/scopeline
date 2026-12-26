@@ -64,6 +64,12 @@ def test_mfa_flow(client, tokens):
     client.post("/api/users", headers=h, json={"username": "mfauser", "full_name": "M", "password": PW, "role": "lead"})
     tok = {"Authorization": f"Bearer {login(client, 'mfauser').json()['access_token']}"}
     secret = client.post("/api/auth/mfa/setup", headers=tok).json()["secret"]
+    from app.database import SessionLocal
+    from app.models import User
+    with SessionLocal() as db:
+        stored_seed = db.query(User).filter(User.username == "mfauser").one().totp_secret
+    assert stored_seed.startswith("fernet:v1:")
+    assert secret not in stored_seed
     assert client.post("/api/auth/mfa/enable", headers=tok, json={"code": "000000"}).status_code == 400
     assert client.post("/api/auth/mfa/enable", headers=tok, json={"code": pyotp.TOTP(secret).now()}).status_code == 200
     assert login(client, "mfauser").status_code == 401  # tanpa OTP
@@ -189,6 +195,9 @@ def test_csv_import(client, tokens, eng):
 def test_templates_and_cvss_endpoint(client, tokens):
     assert client.post("/api/cvss/calc", headers=tokens["tester"], json={"vector": VEC}).json()["score"] == 9.9
     assert client.post("/api/cvss/calc", headers=tokens["tester"], json={"vector": "x"}).status_code == 422
+    assert client.post("/api/cvss/calc", headers=tokens["tester"], json={
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+    }).status_code == 422
     body = {"title": "Header keamanan hilang", "description": "d", "impact": "i", "recommendation": "r",
             "cvss_vector": VEC}
     assert client.post("/api/finding-templates", headers=tokens["tester"], json=body).status_code == 403

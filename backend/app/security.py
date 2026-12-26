@@ -1,12 +1,21 @@
+import base64
+import hashlib
 from datetime import UTC, datetime, timedelta
 
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
+from cryptography.fernet import Fernet, InvalidToken
 
 from .config import settings
 
 _ph = PasswordHasher()
+_TOTP_PREFIX = "fernet:v1:"
+# Derive a purpose-specific encryption key from the stable application secret.
+_totp_key = base64.urlsafe_b64encode(
+    hashlib.sha256(b"SCOPELINE:TOTP:v1:" + settings.secret_key.encode("utf-8")).digest()
+)
+_totp_cipher = Fernet(_totp_key)
 
 
 def hash_password(password: str) -> str:
@@ -18,6 +27,26 @@ def verify_password(password_hash: str, password: str) -> bool:
         return _ph.verify(password_hash, password)
     except (VerificationError, InvalidHashError):
         return False
+
+
+def encrypt_totp_secret(secret: str) -> str:
+    """Encrypt an MFA seed before it is persisted in the user record."""
+    token = _totp_cipher.encrypt(secret.encode("utf-8")).decode("ascii")
+    return _TOTP_PREFIX + token
+
+
+def decrypt_totp_secret(stored: str) -> str:
+    """Read encrypted seeds and transparently support legacy plaintext seeds."""
+    if not stored.startswith(_TOTP_PREFIX):
+        return stored
+    try:
+        return _totp_cipher.decrypt(stored[len(_TOTP_PREFIX):].encode("ascii")).decode("utf-8")
+    except (InvalidToken, UnicodeDecodeError) as exc:
+        raise ValueError("MFA secret cannot be decrypted with the configured SECRET_KEY") from exc
+
+
+def is_totp_secret_encrypted(stored: str) -> bool:
+    return stored.startswith(_TOTP_PREFIX)
 
 
 DUMMY_HASH = hash_password("dummy-password-for-timing")

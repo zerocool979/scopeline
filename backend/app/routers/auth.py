@@ -11,7 +11,15 @@ from ..database import get_db
 from ..deps import current_user
 from ..models import User, utcnow
 from ..schemas import LoginIn, OtpIn, PasswordChange, PasswordIn, UserOut
-from ..security import DUMMY_HASH, create_token, hash_password, verify_password
+from ..security import (
+    DUMMY_HASH,
+    create_token,
+    decrypt_totp_secret,
+    encrypt_totp_secret,
+    hash_password,
+    is_totp_secret_encrypted,
+    verify_password,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 _hits: dict[str, list[float]] = defaultdict(list)
@@ -42,7 +50,14 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(429, "Akun terkunci sementara karena terlalu banyak percobaan gagal")
     ok = user.is_active and verify_password(user.password_hash, data.password)
     if ok and user.totp_enabled:
-        ok = bool(data.otp) and pyotp.TOTP(user.totp_secret).verify(data.otp, valid_window=1)
+        try:
+            totp_secret = decrypt_totp_secret(user.totp_secret or "")
+        except ValueError:
+            totp_secret = None
+        ok = bool(data.otp and totp_secret) and pyotp.TOTP(totp_secret).verify(data.otp, valid_window=1)
+        # Migrate an existing plaintext MFA seed after its owner proves possession.
+        if ok and user.totp_secret and not is_totp_secret_encrypted(user.totp_secret):
+            user.totp_secret = encrypt_totp_secret(totp_secret)
     if not ok:
         user.failed_attempts += 1
         if user.failed_attempts >= settings.max_failed_logins:
@@ -79,15 +94,21 @@ def change_password(data: PasswordChange, user: User = Depends(current_user), db
 def mfa_setup(user: User = Depends(current_user), db: Session = Depends(get_db)):
     if user.totp_enabled:
         raise HTTPException(409, "MFA sudah aktif")
-    user.totp_secret = pyotp.random_base32()
+    secret = pyotp.random_base32()
+    user.totp_secret = encrypt_totp_secret(secret)
     db.commit()
-    uri = pyotp.TOTP(user.totp_secret).provisioning_uri(name=user.username, issuer_name="SCOPELINE")
-    return {"secret": user.totp_secret, "uri": uri}
+    uri = pyotp.TOTP(secret).provisioning_uri(name=user.username, issuer_name="SCOPELINE")
+    # The plaintext seed is returned only once so the authenticator can be enrolled.
+    return {"secret": secret, "uri": uri}
 
 
 @router.post("/mfa/enable")
 def mfa_enable(data: OtpIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if not user.totp_secret or not pyotp.TOTP(user.totp_secret).verify(data.code, valid_window=1):
+    try:
+        secret = decrypt_totp_secret(user.totp_secret or "")
+    except ValueError:
+        secret = None
+    if not secret or not pyotp.TOTP(secret).verify(data.code, valid_window=1):
         raise HTTPException(400, "Kode tidak valid")
     user.totp_enabled = True
     audit.log(db, user, "mfa_enabled", "user", user.id)
