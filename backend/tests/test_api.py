@@ -195,6 +195,9 @@ def test_csv_import(client, tokens, eng):
 def test_templates_and_cvss_endpoint(client, tokens):
     assert client.post("/api/cvss/calc", headers=tokens["tester"], json={"vector": VEC}).json()["score"] == 9.9
     assert client.post("/api/cvss/calc", headers=tokens["tester"], json={"vector": "x"}).status_code == 422
+    assert client.post("/api/cvss/calc", headers=tokens["tester"], json={
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+    }).status_code == 422
     body = {"title": "Header keamanan hilang", "description": "d", "impact": "i", "recommendation": "r",
             "cvss_vector": VEC}
     assert client.post("/api/finding-templates", headers=tokens["tester"], json=body).status_code == 403
