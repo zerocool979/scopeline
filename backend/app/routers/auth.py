@@ -53,7 +53,7 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
         try:
             totp_secret = decrypt_totp_secret(user.totp_secret or "")
         except ValueError:
-            totp_secret = ""
+            totp_secret = None
         ok = bool(data.otp and totp_secret) and pyotp.TOTP(totp_secret).verify(data.otp, valid_window=1)
         # Migrate an existing plaintext MFA seed after its owner proves possession.
         if ok and user.totp_secret and not is_totp_secret_encrypted(user.totp_secret):
@@ -107,7 +107,7 @@ def mfa_enable(data: OtpIn, user: User = Depends(current_user), db: Session = De
     try:
         secret = decrypt_totp_secret(user.totp_secret or "")
     except ValueError:
-        secret = ""
+        secret = None
     if not secret or not pyotp.TOTP(secret).verify(data.code, valid_window=1):
         raise HTTPException(400, "Kode tidak valid")
     user.totp_enabled = True
