@@ -268,6 +268,8 @@ async function step(name, fn) {
     const lead = ctx.lead; lead.go('#/'); await lead.see('Menunggu review');
     lead.go(ctx.engHash); await lead.see('Perbandingan pretest vs retest');
     assert.ok(lead.button('Simpan anggota'));
+    lead.go('#/templates'); await lead.see('Templat catatan pentester (.md)');
+    assert.ok(lead.has('Pustaka templat temuan') && !lead.has('Templat laporan — Pretest'));
   });
 
   console.log(`\n${passed} langkah lulus`);
