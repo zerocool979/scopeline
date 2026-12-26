@@ -12,7 +12,6 @@ from ..config import settings
 from ..database import get_db
 from ..deps import (
     AUDIT_ROLES,
-    STAFF,
     accessible_engagements,
     current_user,
     load_engagement,
