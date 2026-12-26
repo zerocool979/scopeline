@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/users", tags=["users"])
 
 
 @router.get("", response_model=list[UserOut])
-def list_users(db: Session = Depends(get_db), _: User = Depends(require_roles(*ADMIN))):
+def list_users(db: Session = Depends(get_db), _: User = Depends(require_roles(*ADMIN, "lead", "reviewer"))):
     return db.query(User).order_by(User.username).all()
 
 
