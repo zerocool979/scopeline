@@ -88,7 +88,7 @@ function layout(active, ...content) {
   return [
     h('nav', {}, h('span', {class: 'logo'}, 'SCOPE', h('b', {}, 'LINE')),
       link('', 'Dasbor', 'dash'), link('engagements', 'Engagement', 'eng'),
-      state.user.role === 'writer' && link('templates', 'Templat', 'tpl'), canSeeAudit() && link('audit', 'Log Audit', 'audit'),
+      ['lead', 'writer'].includes(state.user.role) && link('templates', 'Templat', 'tpl'), canSeeAudit() && link('audit', 'Log Audit', 'audit'),
       state.user.role === 'admin' && link('users', 'Pengguna', 'users'),
       h('span', {class: 'sp'}), h('span', {class: 'who'}, `${state.user.full_name} (${ROLE[state.user.role]})`),
       link('account', 'Akun', 'acc'), h('a', {href: '#', onclick: e => { e.preventDefault(); logout(); }}, 'Keluar')),
@@ -388,8 +388,8 @@ function validationBox(v) {
 }
 
 async function viewTemplates() {
-  const staff = isStaff();
-  const [reportTpls, ntpls, tpls] = await Promise.all([api('/report-templates'),
+  const staff = isStaff(), writer = state.user.role === 'writer';
+  const [reportTpls, ntpls, tpls] = await Promise.all([writer ? api('/report-templates') : Promise.resolve([]),
     staff ? api('/note-templates') : Promise.resolve({templates: []}), staff ? api('/finding-templates') : Promise.resolve([])]);
   const reload = () => viewTemplates().catch(x => toast(x.message, true));
   const KIND = {pretest: 'Pretest (laporan awal)', retest: 'Retest (verifikasi)'};
@@ -420,7 +420,8 @@ async function viewTemplates() {
     })}, 'Unggah sebagai draf')),
     h('p', {class: 'muted'}, 'Placeholder: {{client}}, {{engagement}}, {{period}}, {{date}}, {{report_type}}, {{template_version}}, {{status}} (juga di header/footer/tabel). '
       + 'Letakkan {{content}} sendirian pada satu paragraf untuk menentukan posisi isi laporan. Versi lama tetap tersimpan dan dapat di-rollback.'));
-  const parts = [h('h1', {}, 'Templat'), kindCard('pretest'), kindCard('retest'), uploadCard, validationBox(lastValidation)];
+  const parts = [h('h1', {}, 'Templat')];
+  if (writer) parts.push(kindCard('pretest'), kindCard('retest'), uploadCard, validationBox(lastValidation));
   lastValidation = null;
 
   if (staff) {
@@ -692,7 +693,7 @@ async function route() {
     if (p[0] === 'engagements' && p[2] === 'findings' && p[3] === 'new') return await viewFinding(null, +p[1]);
     if (p[0] === 'engagements') return await viewEngagement(+p[1]);
     if (p[0] === 'findings') return await viewFinding(+p[1]);
-    if (p[0] === 'templates' && canManageReportTemplates()) return await viewTemplates();
+    if (p[0] === 'templates' && (isStaff() || canManageReportTemplates())) return await viewTemplates();
     if (p[0] === 'notes' && canSeeNotes()) return await viewNote(+p[1]);
     if (p[0] === 'audit' && canSeeAudit()) return await viewAudit();
     if (p[0] === 'users' && state.user.role === 'admin') return await viewUsers();
