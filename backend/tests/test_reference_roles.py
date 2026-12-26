@@ -16,6 +16,9 @@ def test_admin_is_not_an_operational_role(client, tokens, eng):
     }
     assert client.post("/api/engagements", headers=admin, json=payload).status_code == 403
     assert client.get("/api/users", headers=admin).status_code == 200
+    assert client.get("/api/users", headers=tokens["lead"]).status_code == 200
+    assert client.get("/api/users", headers=tokens["reviewer"]).status_code == 200
+    assert client.post("/api/users", headers=tokens["lead"], json={"username": "blocked", "full_name": "Blocked", "password": "Password-Uji-12345", "role": "tester"}).status_code == 403
     assert client.get("/api/audit", headers=admin).status_code == 200
 
 
