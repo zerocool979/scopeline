@@ -48,7 +48,7 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     failed_attempts = Column(Integer, default=0, nullable=False)
     locked_until = Column(DateTime, nullable=True)
-    totp_secret = Column(String(64), nullable=True)
+    totp_secret = Column(String(255), nullable=True)
     totp_enabled = Column(Boolean, default=False, nullable=False)
     token_version = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime, default=utcnow, nullable=False)
