@@ -77,7 +77,7 @@ const fmtDate = d => d ? String(d).slice(0, 10) : '-';
 const isStaff = () => state.user.role === 'lead';
 const canManageMembers = () => ['lead', 'reviewer'].includes(state.user.role);
 const canSeeAudit = () => ['admin', 'lead'].includes(state.user.role);
-const canWrite = () => ['admin', 'lead', 'tester'].includes(state.user.role);
+const canWrite = () => state.user.role === 'tester';
 const field = (label, input) => h('div', {}, h('label', {}, label), input);
 const opts = (map, sel) => Object.entries(map).map(([k, v]) => h('option', {value: k, selected: k === sel}, v));
 function logout() { sessionStorage.removeItem('scopeline_token'); state.token = null; state.user = null; location.hash = ''; route(); }
