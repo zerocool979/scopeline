@@ -257,7 +257,7 @@ async function step(name, fn) {
     await s.see('{{unknown_field}}'); await s.see('Penanda {{content}} ada');
     await s.click('Aktifkan', s.q('#tpl-retest')); await s.seeToast('retest v1 diaktifkan');
     await waitFor(() => s.q('#tpl-retest .badge.active'), 'badge aktif');
-    assert.ok(s.has('Templat catatan pentester (.md)') && s.has('Pustaka templat temuan'));
+    assert.ok(!s.has('Templat catatan pentester (.md)') && !s.has('Pustaka templat temuan'));
     s.go(ctx.engHash); await s.see('Laporan');
     s.set(s.q('#rep-kind'), 'retest'); await waitFor(() => s.q('#rep-info').textContent === 'Templat aktif: retest v1', 'info templat aktif');
   });
