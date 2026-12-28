@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Role = Literal["admin", "lead", "tester", "reviewer", "writer"]
 USERNAME = r"^[A-Za-z0-9_.-]{3,64}$"
@@ -100,7 +100,9 @@ class FindingBase(BaseModel):
 
 
 class FindingIn(FindingBase):
-    pass
+    target_asset_id: int | None = Field(
+        default=None, validation_alias=AliasChoices("target_asset_id", "asset_id")
+    )
 
 
 class FindingUpdate(BaseModel):
@@ -497,6 +499,33 @@ class AssetOut(BaseModel):
     criticality: str
     last_tested: date | None
     linked_finding_id: int | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ScopeAssetIn(BaseModel):
+    asset_type: str = Field(pattern="^(domain|url|ip|cidr)$")
+    value: str = Field(min_length=1, max_length=512)
+    in_scope: bool = True
+    notes: str = Field(default="", max_length=2000)
+
+
+class ScopeAssetUpdate(BaseModel):
+    asset_type: str | None = Field(default=None, pattern="^(domain|url|ip|cidr)$")
+    value: str | None = Field(default=None, min_length=1, max_length=512)
+    in_scope: bool | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class ScopeAssetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    engagement_id: int
+    asset_type: str
+    value: str
+    in_scope: bool
+    notes: str
+    created_by_id: int | None
     created_at: datetime
     updated_at: datetime
 

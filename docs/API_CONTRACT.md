@@ -188,6 +188,11 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | PATCH | `/api/engagements/{eid}/roe-rules` | `roe_rules.update_roe_rule` | roe_rules | RoERuleOut |
 | POST | `/api/engagements/{eid}/roe-rules` | `roe_rules.create_roe_rule` | roe_rules | RoERuleOut |
 | POST | `/api/engagements/{eid}/roe/approve` | `engagements.approve_roe` | engagements | - |
+| GET | `/api/engagements/{eid}/scope-assets` | `scope_assets.list_scope_assets` | scope_assets | list |
+| POST | `/api/engagements/{eid}/scope-assets` | `scope_assets.create_scope_asset` | scope_assets | ScopeAssetOut |
+| DELETE | `/api/engagements/{eid}/scope-assets/{aid}` | `scope_assets.delete_scope_asset` | scope_assets | - |
+| GET | `/api/engagements/{eid}/scope-assets/{aid}` | `scope_assets.get_scope_asset` | scope_assets | ScopeAssetOut |
+| PATCH | `/api/engagements/{eid}/scope-assets/{aid}` | `scope_assets.update_scope_asset` | scope_assets | ScopeAssetOut |
 | GET | `/api/engagements/{eid}/severity-overrides` | `severity_overrides.list_severity_overrides` | severity_overrides | list |
 | POST | `/api/engagements/{eid}/severity-overrides` | `severity_overrides.create_severity_override` | severity_overrides | SeverityOverrideOut |
 | DELETE | `/api/engagements/{eid}/severity-overrides/{sid}` | `severity_overrides.delete_severity_override` | severity_overrides | - |

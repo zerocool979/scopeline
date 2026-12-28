@@ -213,7 +213,7 @@ Security test: authz per role/field, rate limit, CSRF, SSRF guard webhook/import
 
 - Tahap 0 — Baseline stabil: ✅ (commit `4d4d706`; test backend `93 passed, 1 skipped`; E2E jsdom 15 langkah lulus).
 - Tahap 1 — Sinkronisasi PM–AP: ✅ (ERD, kamus data, dan kontrak API aktif di `docs/ERD.md`, `docs/DATA_DICTIONARY.md`, `docs/API_CONTRACT.md`; generator `backend/scripts/export_contract_docs.py`; test sinkronisasi `backend/tests/test_docs_contract.py`; backend `95 passed, 1 skipped`).
-- Tahap 2 — Usulan Fitur 1 (Registri Aset Scope & Validasi Target Finding): ⏳ belum.
+- Tahap 2 — Usulan Fitur 1 (Registri Aset Scope & Validasi Target Finding): ✅ (migrasi `0019_scope_assets.py`, router `/scope-assets`, validasi target finding, UI registri + selector target, test `test_scope_assets.py`, deliverable PM/AP di `docs/usulan/01_registri_aset_scope/`; backend `97 passed, 1 skipped`; E2E 16 langkah; migration drift `[]`).
 - Tahap 3 — Usulan Fitur 2 (Penjadwalan Penguji & Deteksi Bentrok): ⏳ belum.
 - Tahap 4 — Usulan Fitur 3 (Tautan Unduh Laporan Final Klien): ⏳ belum.
 - Tahap 5 — Fase 0–1: ⏳ belum.

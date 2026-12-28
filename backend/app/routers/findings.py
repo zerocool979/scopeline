@@ -21,7 +21,19 @@ from ..config import settings
 from ..cvss import CvssError, calculate, nomenclature, normalize_vector
 from ..database import get_db
 from ..deps import AUTHORS, REVIEWERS, STAFF, TEXT_EDITORS, WRITERS, current_user, load_engagement, require_roles
-from ..models import AuditLog, Engagement, Evidence, Finding, FindingTemplate, Retest, Ticket, User, utcnow
+from ..models import (
+    AuditLog,
+    Engagement,
+    Evidence,
+    Finding,
+    FindingTargetAsset,
+    FindingTemplate,
+    Retest,
+    ScopeAsset,
+    Ticket,
+    User,
+    utcnow,
+)
 from ..notifications import engagement_recipients, notify, notify_many
 from ..schemas import CvssIn, FindingIn, FindingStatusIn, FindingUpdate, RetestIn, RetestOut, ReviewIn, TemplateIn
 from ..security import decrypt_evidence, encrypt_evidence
@@ -58,6 +70,8 @@ def retest_out(r: Retest, with_evidence: bool = True, blobs: bool = False) -> di
 
 def finding_out(f: Finding, with_evidence: bool = True, blobs: bool = False) -> dict:
     """with_evidence=False dipakai untuk Technical Writer (tanpa akses bukti mentah)."""
+    target = getattr(f, "target_asset", None)
+    asset = target.scope_asset if target else None
     return {
         "id": f.id, "engagement_id": f.engagement_id, "number": f.number, "code": f"F-{f.number:03d}",
         "title": f.title, "description": f.description, "impact": f.impact,
@@ -69,6 +83,11 @@ def finding_out(f: Finding, with_evidence: bool = True, blobs: bool = False) -> 
         "status": f.status, "retest_notes": f.retest_notes,
         "review_status": f.review_status, "review_note": f.review_note, "created_by_id": f.created_by_id,
         "due_date": f.due_date, "created_at": f.created_at, "updated_at": f.updated_at,
+        "target_asset_id": asset.id if asset else None,
+        "target_asset": (
+            {"id": asset.id, "asset_type": asset.asset_type, "value": asset.value, "in_scope": asset.in_scope}
+            if asset else None
+        ),
         "evidence": [_ev_out(ev, blobs) for ev in f.evidence if ev.retest_id is None] if with_evidence else [],
         "retests": [retest_out(r, with_evidence, blobs) for r in f.retests],
     }
@@ -103,14 +122,35 @@ def _load_finding(db: Session, user: User, fid: int) -> tuple[Finding, Engagemen
     return f, load_engagement(db, user, f.engagement_id)  # 404 bila tidak ditugaskan
 
 
+def _resolve_target_asset(db: Session, e: Engagement, target_asset_id: int | None) -> ScopeAsset | None:
+    """Validasi target finding: wajib saat registry aktif, harus milik engagement dan in-scope."""
+    has_registry = db.query(ScopeAsset.id).filter(ScopeAsset.engagement_id == e.id).first() is not None
+    if target_asset_id is None:
+        if has_registry:
+            raise HTTPException(422, "Aset target in-scope wajib dipilih untuk engagement ini")
+        return None
+    asset = db.get(ScopeAsset, target_asset_id)
+    if not asset or asset.engagement_id != e.id:
+        raise HTTPException(422, "Aset target bukan milik engagement ini")
+    if not asset.in_scope:
+        raise HTTPException(422, "Aset target berada di luar scope (out of scope)")
+    return asset
+
+
 def _create_finding(db: Session, e: Engagement, user: User, data: FindingIn) -> Finding:
     score, sev = _score(data.cvss_vector)
     vector = normalize_vector(data.cvss_vector)
+    target_asset = _resolve_target_asset(db, e, data.target_asset_id)
     nxt = (db.query(func.max(Finding.number)).filter(Finding.engagement_id == e.id).scalar() or 0) + 1
-    f = Finding(engagement_id=e.id, number=nxt, created_by_id=user.id, cvss_score=score, severity=sev,
-                cvss_version="4.0", **data.model_dump(exclude={"cvss_vector"}), cvss_vector=vector)
+    f = Finding(
+        engagement_id=e.id, number=nxt, created_by_id=user.id, cvss_score=score, severity=sev,
+        cvss_version="4.0", **data.model_dump(exclude={"cvss_vector", "target_asset_id"}), cvss_vector=vector,
+    )
     db.add(f)
     db.flush()
+    if target_asset:
+        db.add(FindingTargetAsset(finding_id=f.id, scope_asset_id=target_asset.id, created_by_id=user.id))
+        db.flush()
     audit.log(db, user, "finding_created", "finding", f.id, f"{e.name}: {f.title}")
     return f
 

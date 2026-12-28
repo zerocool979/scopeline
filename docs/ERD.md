@@ -492,6 +492,17 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+    scope_assets {
+        int id PK
+        int engagement_id FK
+        string asset_type
+        string value
+        bool in_scope
+        text notes
+        int created_by_id FK
+        datetime created_at
+        datetime updated_at
+    }
     sla_policies {
         int id PK
         int engagement_id FK
@@ -619,6 +630,13 @@ erDiagram
         int target_finding_id FK
         string relation_type
         text description
+        datetime created_at
+    }
+    finding_target_assets {
+        int id PK
+        int finding_id FK
+        int scope_asset_id FK
+        int created_by_id FK
         datetime created_at
     }
     fix_verification_matrix {
@@ -849,6 +867,8 @@ erDiagram
     users ||--o{ review_suggestions : "reviewed_by_id -> users.id"
     engagements ||--o{ roe_rules : "engagement_id -> engagements.id"
     users ||--o{ roe_rules : "created_by_id -> users.id"
+    engagements ||--o{ scope_assets : "engagement_id -> engagements.id"
+    users ||--o{ scope_assets : "created_by_id -> users.id"
     engagements ||--o{ sla_policies : "engagement_id -> engagements.id"
     engagements ||--o{ stakeholders : "engagement_id -> engagements.id"
     users ||--o{ stakeholders : "user_id -> users.id"
@@ -873,6 +893,9 @@ erDiagram
     engagements ||--o{ finding_relations : "engagement_id -> engagements.id"
     findings ||--o{ finding_relations : "source_finding_id -> findings.id"
     findings ||--o{ finding_relations : "target_finding_id -> findings.id"
+    findings ||--o{ finding_target_assets : "finding_id -> findings.id"
+    scope_assets ||--o{ finding_target_assets : "scope_asset_id -> scope_assets.id"
+    users ||--o{ finding_target_assets : "created_by_id -> users.id"
     engagements ||--o{ fix_verification_matrix : "engagement_id -> engagements.id"
     findings ||--o{ fix_verification_matrix : "finding_id -> findings.id"
     users ||--o{ fix_verification_matrix : "verified_by_id -> users.id"

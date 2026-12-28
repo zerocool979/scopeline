@@ -153,6 +153,8 @@ class Finding(Base):
                             foreign_keys="Evidence.finding_id", back_populates="finding")
     retests = relationship("Retest", cascade="all, delete-orphan", order_by="Retest.round_no",
                            back_populates="finding")
+    target_asset = relationship("FindingTargetAsset", back_populates="finding", uselist=False,
+                                cascade="all, delete-orphan")
 
 
 class Evidence(Base):
@@ -707,6 +709,42 @@ class Asset(Base):
     engagement = relationship("Engagement")
     owner = relationship("User", foreign_keys=[owner_id])
     finding = relationship("Finding", foreign_keys=[linked_finding_id])
+
+
+class ScopeAsset(Base):
+    """Registri aset scope per engagement (domain, URL, IP, CIDR)."""
+    __tablename__ = "scope_assets"
+    __table_args__ = (
+        UniqueConstraint("engagement_id", "asset_type", "value", name="uq_scope_asset_value"),
+        Index("ix_scope_assets_engagement_in_scope", "engagement_id", "in_scope"),
+    )
+    id = Column(Integer, primary_key=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=False, index=True)
+    asset_type = Column(String(16), nullable=False)  # domain, url, ip, cidr
+    value = Column(String(512), nullable=False)
+    in_scope = Column(Boolean, default=True, nullable=False)
+    notes = Column(Text, default="", nullable=False)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    engagement = relationship("Engagement")
+    created_by = relationship("User", foreign_keys=[created_by_id])
+
+
+class FindingTargetAsset(Base):
+    """Target aset in-scope yang dipilih saat membuat finding."""
+    __tablename__ = "finding_target_assets"
+    __table_args__ = (UniqueConstraint("finding_id", name="uq_finding_target_asset"),)
+    id = Column(Integer, primary_key=True)
+    finding_id = Column(Integer, ForeignKey("findings.id", ondelete="CASCADE"), nullable=False, index=True)
+    scope_asset_id = Column(Integer, ForeignKey("scope_assets.id", ondelete="RESTRICT"), nullable=False, index=True)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+    finding = relationship("Finding", back_populates="target_asset")
+    scope_asset = relationship("ScopeAsset")
+    created_by = relationship("User", foreign_keys=[created_by_id])
 
 
 class RoERule(Base):

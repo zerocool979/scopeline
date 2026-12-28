@@ -45,6 +45,7 @@ from .routers import (
     review_suggestion,
     retest_rounds,
     roe_rules,
+    scope_assets,
     sla_policy,
     severity_overrides,
     skills,
@@ -147,7 +148,7 @@ async def security_headers(request: Request, call_next):
 
 for r in (
     auth, users, engagements, findings, notes, templates, reports, collab,
-    kickoff, action_items, chat, report_sections, change_requests, assets, roe_rules, stakeholders,
+    kickoff, action_items, chat, report_sections, change_requests, assets, roe_rules, scope_assets, stakeholders,
     mom_templates, meeting_schedules, programs, milestones, board_columns, rag_health, executive_summary,
     sla_policy, ticket_template, ticket_workflow, worklog, bulk_actions,
     approval_delegation, skills, substitution, workload,

@@ -294,7 +294,8 @@ async function viewEngagement(id) {
       h('p', {class: 'muted'}, 'Kelola rapat, action item, change request, antrean review, dan sign-off.'),
       h('div', {class: 'actions'},
         h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/governance`; }}, 'Rapat & Action Items'),
-        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/reviews`; }}, 'Review & Sign-off'))),
+        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/reviews`; }}, 'Review & Sign-off'),
+        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/scope-assets`; }}, 'Registri Aset Scope'))),
     h('div', {class: 'card'}, h('div', {class: 'between'}, h('h2', {}, `Temuan (${findings.length})`),
       h('div', {class: 'actions'},
         canWrite() && h('button', {disabled: e.status !== 'active', onclick: () => { location.hash = `#/engagements/${id}/findings/new`; }}, '+ Temuan'),
@@ -414,6 +415,51 @@ async function viewGovernance(eid) {
     kickoffCard, momForm, momCard, actionCard, crForm, crCard));
 }
 
+// ---------- registri aset scope ----------
+async function viewScopeAssets(eid) {
+  const [e, rows] = await Promise.all([api('/engagements/' + eid), api(`/engagements/${eid}/scope-assets`)]);
+  const canStaff = state.user.role === 'lead';
+  const reload = () => viewScopeAssets(eid).catch(x => toast(x.message, true));
+  const back = h('button', {class: 'sec', onclick: () => { location.hash = '#/engagements/' + eid; }}, '← Kembali ke engagement');
+  const typeSel = h('select', {}, h('option', {value: 'domain'}, 'Domain'), h('option', {value: 'url'}, 'URL'),
+    h('option', {value: 'ip'}, 'IP'), h('option', {value: 'cidr'}, 'CIDR'));
+  const value = h('input', {maxlength: '512', required: true, placeholder: 'contoh: app.klien.example / 10.0.0.0/24'});
+  const inScope = h('input', {type: 'checkbox'}); inScope.checked = true;
+  const notes = h('input', {maxlength: '2000', placeholder: 'Catatan opsional'});
+  const form = canStaff && h('form', {class: 'card', onsubmit: act(async (ev) => {
+    ev.preventDefault();
+    await api(`/engagements/${eid}/scope-assets`, {method: 'POST', body: {
+      asset_type: typeSel.value, value: value.value, in_scope: inScope.checked, notes: notes.value,
+    }});
+    toast('Aset scope ditambahkan; RoE approval direset bila sebelumnya disetujui'); reload();
+  })},
+  h('h2', {}, 'Tambah aset scope'),
+  h('div', {class: 'row'}, field('Jenis', typeSel), field('Nilai', value), field('Catatan', notes)),
+  h('label', {}, inScope, ' In scope'),
+  h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Simpan aset')));
+
+  const rowAction = a => canStaff && h('div', {class: 'actions'},
+    h('button', {class: 'sec', onclick: act(async () => {
+      await api(`/engagements/${eid}/scope-assets/${a.id}`, {method: 'PATCH', body: {in_scope: !a.in_scope}});
+      toast('Status scope aset diperbarui'); reload();
+    })}, a.in_scope ? 'Tandai out of scope' : 'Tandai in scope'),
+    h('button', {class: 'warn', onclick: act(async () => {
+      if (!confirm('Hapus aset scope ini? Perubahan daftar aset membatalkan approval RoE.')) return;
+      await api(`/engagements/${eid}/scope-assets/${a.id}`, {method: 'DELETE'});
+      toast('Aset scope dihapus'); reload();
+    })}, 'Hapus'));
+
+  mount(layout('eng',
+    h('div', {class: 'between'}, h('h1', {}, `Registri Aset Scope — ${e.name}`), back),
+    h('p', {class: 'muted'}, 'Hanya Project Manager yang dapat mengubah daftar aset. Setiap perubahan membatalkan approval RoE dan mengembalikan engagement aktif ke draft.'),
+    h('div', {class: 'card'}, h('h2', {}, 'Daftar aset scope'),
+      rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Jenis', 'Nilai', 'Scope', 'Catatan', ''].map(x => h('th', {}, x)))),
+        h('tbody', {}, rows.map(a => h('tr', {}, h('td', {}, a.asset_type), h('td', {}, a.value),
+          h('td', {}, h('span', {class: 'badge ' + (a.in_scope ? 'ok' : 'warn')}, a.in_scope ? 'in scope' : 'out of scope')),
+          h('td', {class: 'muted'}, a.notes || '-'), h('td', {}, rowAction(a)))))) : h('p', {class: 'muted'}, 'Belum ada aset scope.')),
+    form));
+}
+
 // ---------- review queue & sign-off ----------
 async function viewReviews(eid) {
   const canReview = ['lead', 'reviewer'].includes(state.user.role);
@@ -498,6 +544,11 @@ async function viewFinding(fid, eid) {
   const [f, tpls] = await Promise.all([fid ? api('/findings/' + fid) : Promise.resolve(null), api('/finding-templates')]);
   const engId = f ? f.engagement_id : eid;
   const e = await api('/engagements/' + engId);
+  const scopeAssets = !f ? await api(`/engagements/${engId}/scope-assets`).catch(() => []) : [];
+  const inScopeAssets = scopeAssets.filter(a => a.in_scope);
+  const assetSel = h('select', {id: 'f-asset'},
+    h('option', {value: ''}, inScopeAssets.length ? '— pilih aset target —' : '— belum ada aset in-scope —'),
+    inScopeAssets.map(a => h('option', {value: a.id}, `${a.asset_type}: ${a.value}`)));
   const role = state.user.role;
   const fullEdit = canWrite() && e.status === 'active';
   const reportable = e.roe_approved && ['active', 'completed'].includes(e.status);
@@ -554,14 +605,23 @@ async function viewFinding(fid, eid) {
       if (!legacyCvss || reassessLegacy) b.cvss_vector = cv.vector();
       b.due_date = due.value || null;
     }
+    if (!f && fullEdit && scopeAssets.length) {
+      if (!assetSel.value) {
+        throw new Error(inScopeAssets.length ? 'Pilih aset target in-scope' : 'Belum ada aset in-scope; tambahkan aset scope terlebih dahulu');
+      }
+      b.target_asset_id = +assetSel.value;
+    }
     return b;
   };
   const parts = [h('div', {class: 'between'}, h('h1', {}, f ? `${f.code} — ${f.title}` : 'Temuan baru'), h('button', {class: 'sec', onclick: back}, '← Kembali')),
     !f && fullEdit && h('div', {class: 'card'}, field('Pustaka templat temuan umum', tplSel)),
+    !f && h('div', {class: 'card'}, field('Target aset in-scope', assetSel),
+      h('p', {class: 'muted'}, scopeAssets.length ? 'Target aset wajib dipilih dan harus in-scope.' : 'Belum ada registri aset scope; fitur validasi target diaktifkan setelah PM menambahkan aset.')),
     h('div', {class: 'workspace'}, h('div', {class: 'workspace-main card'},
       role === 'writer' && h('p', {class: 'muted'}, 'Sebagai Technical Writer Anda dapat menyunting teks temuan (judul, deskripsi, dampak, rekomendasi). CVSS, tenggat, status, dan bukti dikelola penguji.'),
       field('Judul', title), field('Deskripsi', desc), field('Dampak', imp), field('Rekomendasi', rec),
       field('Tenggat perbaikan', due),
+      f && h('p', {class: 'muted'}, 'Target aset: ', f.target_asset ? `${f.target_asset.asset_type}: ${f.target_asset.value}` : '-'),
       f && f.cvss_legacy_vector && h('p', {class: 'muted'}, 'Riwayat ' + f.cvss_legacy_version + ': ' + f.cvss_legacy_score + ' (' + (SEV[f.cvss_legacy_severity] || f.cvss_legacy_severity) + ') — ' + f.cvss_legacy_vector),
       legacyBlock, h('h2', {}, 'Penilaian CVSS v4.0'), cv.root,
       textEdit && h('div', {class: 'actions'}, h('button', {id: 'f-save', onclick: act(async () => {
@@ -1193,6 +1253,7 @@ async function route() {
     if (p[0] === 'engagements' && p[2] === 'findings' && p[3] === 'new') return await viewFinding(null, +p[1]);
     if (p[0] === 'engagements' && p[2] === 'governance') return await viewGovernance(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'reviews') return await viewReviews(+p[1]);
+    if (p[0] === 'engagements' && p[2] === 'scope-assets') return await viewScopeAssets(+p[1]);
     if (p[0] === 'engagements') return await viewEngagement(+p[1]);
     if (p[0] === 'findings') return await viewFinding(+p[1]);
     if (p[0] === 'templates' && (isStaff() || canManageReportTemplates())) return await viewTemplates();

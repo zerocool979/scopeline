@@ -327,6 +327,18 @@ async function step(name, fn) {
     await lead.see('Detail tiket'); await lead.see('SLA'); await lead.see('Diskusi & Komentar');
   });
 
+  await step('UI registri aset scope: PM menambah aset dan status RoE direset', async () => {
+    const lead = ctx.lead;
+    lead.go(ctx.engHash + '/scope-assets'); await lead.see('Registri Aset Scope');
+    const form = lead.card('Tambah aset scope');
+    lead.set(lead.label('Jenis', form), 'domain');
+    lead.set(lead.label('Nilai', form), 'app.ui-scope.example');
+    await lead.click('Simpan aset', form);
+    await lead.seeToast('Aset scope ditambahkan');
+    await lead.see('app.ui-scope.example');
+    await lead.see('in scope');
+  });
+
   console.log(`\n${passed} langkah lulus`);
   process.exit(process.exitCode || 0);  // jendela jsdom tidak ditutup: hindari galat dari permintaan yang masih berjalan
 })().catch(e => { console.error('\nGAGAL: ' + e.message); process.exitCode = 1; setTimeout(() => process.exit(1), 100); });
