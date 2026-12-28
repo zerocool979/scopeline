@@ -82,7 +82,8 @@ def eng(client, tokens):
     eid = r.json()["id"]
     ids = tokens["ids"]
     client.put(f"/api/engagements/{eid}/members", headers=lead,
-               json={"user_ids": [ids["tester"], ids["reviewer"], ids["writer"]]})
+               json={"user_ids": [ids["tester"], ids["reviewer"], ids["writer"]],
+                     "force": True, "override_reason": "test fixture overlap"})
     client.post(f"/api/engagements/{eid}/roe/approve", headers=lead)
     client.post(f"/api/engagements/{eid}/roe/approve", headers=tokens["reviewer"])
     r = client.post(f"/api/engagements/{eid}/status", headers=lead, json={"status": "active"})
@@ -97,7 +98,8 @@ def mk_engagement(client, tokens, members=("tester", "reviewer", "writer"), name
         "name": name, "client": "Klien Fiktif", "scope": "host.example", "start_date": "2026-01-01",
         "end_date": "2030-12-31", "roe_text": "RoE uji"}).json()["id"]
     client.put(f"/api/engagements/{eid}/members", headers=lead,
-               json={"user_ids": [tokens["ids"][m] for m in members]})
+               json={"user_ids": [tokens["ids"][m] for m in members],
+                     "force": True, "override_reason": "test fixture overlap"})
     assert client.post(f"/api/engagements/{eid}/roe/approve", headers=lead).status_code == 200
     assert client.post(f"/api/engagements/{eid}/roe/approve", headers=tokens["reviewer"]).status_code == 200
     assert client.post(f"/api/engagements/{eid}/status", headers=lead, json={"status": "active"}).status_code == 200

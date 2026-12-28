@@ -157,6 +157,17 @@ erDiagram
         int reviewer_id FK
         datetime created_at
     }
+    tester_unavailability {
+        int id PK
+        int user_id FK
+        date start_date
+        date end_date
+        string period_type
+        text reason
+        int created_by_id FK
+        datetime created_at
+        datetime updated_at
+    }
     user_skills {
         int id PK
         int user_id FK
@@ -274,6 +285,11 @@ erDiagram
     engagement_members {
         int engagement_id PK,FK
         int user_id PK,FK
+        bool conflict_warning
+        text conflict_override_reason
+        text conflict_details
+        int added_by_id FK
+        datetime added_at
     }
     engagement_phase_gates {
         int id PK
@@ -805,6 +821,8 @@ erDiagram
     users ||--o{ programs : "created_by_id -> users.id"
     users ||--o{ report_templates : "created_by_id -> users.id"
     users ||--o{ review_rounds : "reviewer_id -> users.id"
+    users ||--o{ tester_unavailability : "user_id -> users.id"
+    users ||--o{ tester_unavailability : "created_by_id -> users.id"
     users ||--o{ user_skills : "user_id -> users.id"
     skills ||--o{ user_skills : "skill_id -> skills.id"
     engagements ||--o{ approval_delegations : "engagement_id -> engagements.id"
@@ -831,6 +849,7 @@ erDiagram
     users ||--o{ decision_logs : "created_by_id -> users.id"
     engagements ||--o{ engagement_members : "engagement_id -> engagements.id"
     users ||--o{ engagement_members : "user_id -> users.id"
+    users ||--o{ engagement_members : "added_by_id -> users.id"
     engagements ||--o{ engagement_phase_gates : "engagement_id -> engagements.id"
     users ||--o{ engagement_phase_gates : "approved_by_id -> users.id"
     engagements ||--o{ findings : "engagement_id -> engagements.id"

@@ -1,9 +1,12 @@
+import json
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
 from .. import audit
+from ..assignment_service import find_member_conflicts
 from ..database import get_db
 from ..deps import (
     STAFF,
@@ -12,7 +15,7 @@ from ..deps import (
     load_engagement,
     require_roles,
 )
-from ..models import Engagement, User, utcnow
+from ..models import Engagement, User, engagement_members, utcnow
 from ..notes_service import ensure_personal_note, ensure_team_note
 from ..schemas import EngagementIn, EngagementStatusIn, EngagementUpdate, MembersIn
 
@@ -117,12 +120,49 @@ def set_members(eid: int, data: MembersIn, db: Session = Depends(get_db),
                 user: User = Depends(require_roles("lead", "reviewer"))):
     e = load_engagement(db, user, eid)
     users = db.query(User).filter(User.id.in_(data.user_ids), User.is_active.is_(True)).all()
-    e.members = list(users)
-    for member in e.members:
+    desired_ids = {u.id for u in users}
+    existing_ids = set(db.execute(
+        select(engagement_members.c.user_id).where(engagement_members.c.engagement_id == e.id)
+    ).scalars().all())
+    new_ids = desired_ids - existing_ids
+    conflicts = {uid: find_member_conflicts(db, e, uid) for uid in sorted(new_ids)}
+    conflict_ids = [uid for uid, items in conflicts.items() if items]
+    if conflict_ids and not data.force:
+        names = ", ".join(u.username for u in users if u.id in conflict_ids)
+        raise HTTPException(
+            409,
+            f"Bentrok jadwal untuk anggota baru: {names}. Gunakan force=true dan override_reason untuk memaksa.",
+        )
+    if conflict_ids and data.force and not data.override_reason.strip():
+        raise HTTPException(422, "override_reason wajib diisi saat memaksa penugasan yang bentrok")
+
+    remove_ids = existing_ids - desired_ids
+    if remove_ids:
+        db.execute(delete(engagement_members).where(
+            engagement_members.c.engagement_id == e.id,
+            engagement_members.c.user_id.in_(remove_ids),
+        ))
+    for uid in sorted(new_ids):
+        user_conflicts = conflicts.get(uid) or []
+        db.execute(insert(engagement_members).values(
+            engagement_id=e.id,
+            user_id=uid,
+            conflict_warning=bool(user_conflicts),
+            conflict_override_reason=data.override_reason.strip() if data.force and user_conflicts else "",
+            conflict_details=json.dumps(user_conflicts, separators=(",", ":")) if user_conflicts else "",
+            added_by_id=user.id,
+            added_at=utcnow(),
+        ))
+    for member in users:
         if member.role == "tester":  # tiap penguji otomatis mendapat catatan pribadi dari templat default
             ensure_personal_note(db, e, member, user)
-    audit.log(db, user, "members_set", "engagement", e.id, ",".join(u.username for u in e.members))
+    for uid in conflict_ids:
+        audit.log(db, user, "member_conflict_override", "engagement", e.id,
+                  f"user:{uid}; reason:{data.override_reason.strip()}; "
+                  f"conflicts:{','.join(c['type'] for c in conflicts[uid])}")
+    audit.log(db, user, "members_set", "engagement", e.id, ",".join(u.username for u in users))
     db.commit()
+    db.expire(e, ["members"])
     return eng_out(e)
 
 

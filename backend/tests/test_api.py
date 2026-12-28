@@ -91,7 +91,10 @@ def test_roe_gating(client, tokens):
         "name": "Gating", "client": "X", "scope": "s", "start_date": "2026-01-01",
         "end_date": "2026-02-01", "roe_text": "r"})
     eid = r.json()["id"]
-    client.put(f"/api/engagements/{eid}/members", headers=lead, json={"user_ids": [tokens["ids"]["tester"], tokens["ids"]["reviewer"]]})
+    client.put(f"/api/engagements/{eid}/members", headers=lead, json={
+        "user_ids": [tokens["ids"]["tester"], tokens["ids"]["reviewer"]],
+        "force": True, "override_reason": "test fixture overlap",
+    })
     assert r.json()["roe_approved"] is False
     assert client.post(f"/api/engagements/{eid}/status", headers=lead, json={"status": "active"}).status_code == 409
     assert client.post(f"/api/engagements/{eid}/roe/approve", headers=tokens["tester"]).status_code == 403

@@ -84,6 +84,8 @@ class EngagementUpdate(BaseModel):
 
 class MembersIn(BaseModel):
     user_ids: list[int] = Field(max_length=100)
+    force: bool = False
+    override_reason: str = Field(default="", max_length=1000)
 
 
 class EngagementStatusIn(BaseModel):
@@ -525,6 +527,32 @@ class ScopeAssetOut(BaseModel):
     value: str
     in_scope: bool
     notes: str
+    created_by_id: int | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AvailabilityIn(BaseModel):
+    start_date: date
+    end_date: date
+    period_type: Literal["leave", "training", "other_assignment", "other"] = "other"
+    reason: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def _validate_range(self):
+        if self.end_date < self.start_date:
+            raise ValueError("end_date harus sama atau setelah start_date")
+        return self
+
+
+class AvailabilityOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    start_date: date
+    end_date: date
+    period_type: str
+    reason: str
     created_by_id: int | None
     created_at: datetime
     updated_at: datetime

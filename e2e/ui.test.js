@@ -339,6 +339,22 @@ async function step(name, fn) {
     await lead.see('in scope');
   });
 
+  await step('UI ketersediaan penguji dan kalender beban', async () => {
+    const tester = ctx.tester;
+    tester.go('#/availability'); await tester.see('Ketersediaan Penguji');
+    const form = tester.card('Tambah periode tidak tersedia');
+    tester.set(tester.label('Jenis', form), 'training');
+    tester.set(tester.label('Mulai', form), '2026-02-01');
+    tester.set(tester.label('Selesai', form), '2026-02-03');
+    tester.set(tester.label('Alasan', form), 'Pelatihan UI');
+    await tester.click('Simpan periode', form);
+    await tester.seeToast('Periode tidak tersedia disimpan');
+    await tester.see('training');
+    const lead = ctx.lead;
+    lead.go(ctx.engHash + '/workload-calendar'); await lead.see('Kalender Beban —');
+    await lead.see('Beban penguji');
+  });
+
   console.log(`\n${passed} langkah lulus`);
   process.exit(process.exitCode || 0);  // jendela jsdom tidak ditutup: hindari galat dari permintaan yang masih berjalan
 })().catch(e => { console.error('\nGAGAL: ' + e.message); process.exitCode = 1; setTimeout(() => process.exit(1), 100); });

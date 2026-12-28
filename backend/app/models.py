@@ -71,6 +71,11 @@ engagement_members = Table(
     "engagement_members", Base.metadata,
     Column("engagement_id", ForeignKey("engagements.id", ondelete="CASCADE"), primary_key=True),
     Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("conflict_warning", Boolean, default=False, nullable=False),
+    Column("conflict_override_reason", Text, default="", nullable=False),
+    Column("conflict_details", Text, default="", nullable=False),
+    Column("added_by_id", Integer, ForeignKey("users.id", name="fk_engagement_members_added_by"), nullable=True),
+    Column("added_at", DateTime, default=utcnow, nullable=True),
 )
 
 
@@ -111,9 +116,34 @@ class Engagement(Base):
     created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
-    members = relationship("User", secondary=engagement_members)
+    members = relationship(
+        "User", secondary=engagement_members,
+        primaryjoin=(id == engagement_members.c.engagement_id),
+        secondaryjoin=(User.id == engagement_members.c.user_id),
+        foreign_keys=[engagement_members.c.engagement_id, engagement_members.c.user_id],
+    )
     roe_approved_by = relationship("User", foreign_keys=[roe_approved_by_id])
     findings = relationship("Finding", cascade="all, delete-orphan", order_by="Finding.number")
+
+
+class TesterUnavailability(Base):
+    """Periode penguji tidak tersedia untuk penjadwalan engagement."""
+    __tablename__ = "tester_unavailability"
+    __table_args__ = (
+        Index("ix_tester_unavailability_user_range", "user_id", "start_date", "end_date"),
+    )
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    start_date = Column(Date, nullable=False)
+    end_date = Column(Date, nullable=False)
+    period_type = Column(String(24), default="other", nullable=False)  # leave, training, other_assignment, other
+    reason = Column(Text, default="", nullable=False)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    user = relationship("User", foreign_keys=[user_id])
+    created_by = relationship("User", foreign_keys=[created_by_id])
 
 
 class Finding(Base):

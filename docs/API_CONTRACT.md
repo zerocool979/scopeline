@@ -28,6 +28,9 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | GET | `/api/automation` | `automation.list_automations` | automation | - |
 | POST | `/api/automation/sla-sweep` | `automation.run_global_sla_sweep` | automation | dict |
 | POST | `/api/automation/webhook` | `automation.register_webhook` | automation | - |
+| GET | `/api/availability` | `availability.list_availability` | availability | list |
+| POST | `/api/availability` | `availability.create_availability` | availability | AvailabilityOut |
+| DELETE | `/api/availability/{aid}` | `availability.delete_availability` | availability | - |
 | GET | `/api/client-portal` | `client_portal.client_portal` | client_portal | - |
 | GET | `/api/client-portal/acknowledgment/{finding_id}` | `client_portal.acknowledge_finding` | client_portal | - |
 | DELETE | `/api/comments/{cid}` | `collab.delete_comment` | collaboration | - |
@@ -229,6 +232,7 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | POST | `/api/engagements/{eid}/tickets` | `collab.create_ticket` | collaboration | - |
 | POST | `/api/engagements/{eid}/tickets/bulk` | `bulk_actions.bulk_action` | bulk_actions | BulkTicketResult |
 | GET | `/api/engagements/{eid}/workload` | `workload.get_workload_matrix` | workload | WorkloadMatrixOut |
+| GET | `/api/engagements/{eid}/workload-calendar` | `availability.get_workload_calendar` | availability | dict |
 | GET | `/api/engagements/{eid}/worklogs` | `worklog.list_worklogs` | worklogs | list |
 | POST | `/api/engagements/{eid}/worklogs` | `worklog.create_worklog` | worklogs | WorklogOut |
 | GET | `/api/engagements/{eid}/worklogs/summary` | `worklog.worklog_summary` | worklogs | dict |

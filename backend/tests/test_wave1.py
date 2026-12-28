@@ -6,13 +6,16 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from alembic.script import ScriptDirectory
 from conftest import PW, VEC, login, mk_engagement
 from docx import Document
 from PIL import Image
 
 import app.notes_service as notes_service
+from app.migrate import alembic_config
 
 BACKEND = Path(__file__).resolve().parent.parent
+HEAD_REVISION = ScriptDirectory.from_config(alembic_config()).get_current_head()
 FIND = {"title": "IDOR pada /api/orders", "description": "Akses objek lain", "impact": "Data bocor",
         "recommendation": "Validasi kepemilikan", "cvss_vector": VEC}
 
@@ -363,7 +366,7 @@ with engine.connect() as c:
 @pytest.mark.parametrize("drop_data", [False, True])
 def test_legacy_database_is_adopted(tmp_path, drop_data):
     out = _run(LEGACY % {"drop_data": drop_data}, f"sqlite:///{tmp_path}/legacy.db", tmp_path)
-    assert out.splitlines()[-1] == "Lama approved 0019 0 True True"  # data utuh, temuan lama dianggap sudah disetujui
+    assert out.splitlines()[-1] == f"Lama approved {HEAD_REVISION} 0 True True"  # data utuh, temuan lama dianggap sudah disetujui
 
 
 def test_login_with_new_roles(client, tokens):

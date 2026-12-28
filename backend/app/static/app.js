@@ -139,6 +139,7 @@ function layout(active, ...content) {
           canSeeAudit() && link('audit', 'Log Audit', 'audit', 'audit'),
           state.user.role === 'admin' && link('users', 'Pengguna', 'users', 'users')),
         group('Akun', link('account', 'Akun', 'acc', 'acc'),
+          link('availability', 'Ketersediaan', 'avail', 'acc'),
           link('tickets', 'Tiket', 'tkt', 'ticket'),
           link('assignments', 'Penugasan', 'asn', 'ticket'),
           link('notifications', 'Notifikasi', 'ntf', 'bell'),
@@ -155,7 +156,7 @@ function layout(active, ...content) {
       h('header', {class: 'topbar'},
         h('div', {class: 'topbar-crumb'},
           h('span', {}, 'SCOPELINE'), h('span', {class: 'sep'}, '/'),
-          h('span', {class: 'crumb-active'}, ({dash: 'Dasbor', eng: 'Engagement', tpl: 'Templat', audit: 'Log Audit', users: 'Pengguna', acc: 'Akun', tkt: 'Tiket', asn: 'Penugasan', ntf: 'Notifikasi'})[active] || 'Dasbor')),
+          h('span', {class: 'crumb-active'}, ({dash: 'Dasbor', eng: 'Engagement', tpl: 'Templat', audit: 'Log Audit', users: 'Pengguna', acc: 'Akun', avail: 'Ketersediaan', tkt: 'Tiket', asn: 'Penugasan', ntf: 'Notifikasi'})[active] || 'Dasbor')),
         h('div', {class: 'topbar-actions'},
           h('button', {type: 'button', class: 'topbar-bell', 'data-notif-badge': '0', 'aria-label': 'Notifikasi', onclick: toggleNotifications},
             h('span', {class: 'notif-icon'}, '🔔'), h('span', {class: 'notif-badge', hidden: true}, '0')),
@@ -285,7 +286,17 @@ async function viewEngagement(id) {
     canManageMembers() && h('div', {class: 'card'}, h('h2', {}, 'Anggota tim'), h('div', {class: 'row'}, checks),
       h('div', {class: 'actions'}, h('button', {class: 'sec', onclick: act(async (ev) => {
         const ids = [...ev.currentTarget.closest('.card').querySelectorAll('input[type=checkbox]')].filter(c => c.checked).map(c => +c.dataset.id);
-        await api(`/engagements/${id}/members`, {method: 'PUT', body: {user_ids: ids}}); toast('Anggota disimpan'); reload();
+        try {
+          await api(`/engagements/${id}/members`, {method: 'PUT', body: {user_ids: ids}});
+          toast('Anggota disimpan');
+        } catch (err) {
+          if (!String(err.message).includes('Bentrok jadwal')) throw err;
+          const reason = prompt('Bentrok jadwal terdeteksi. Masukkan alasan override untuk memaksa:');
+          if (!reason) throw err;
+          await api(`/engagements/${id}/members`, {method: 'PUT', body: {user_ids: ids, force: true, override_reason: reason}});
+          toast('Anggota disimpan dengan override bentrok');
+        }
+        reload();
       })}, 'Simpan anggota'))),
     h('div', {class: 'readiness'}, h('span', {}, `Kesiapan laporan: ${e.readiness_score}%`),
       h('div', {class: 'bar'}, (() => { const f = h('div', {class: 'fill'}); f.style.width = (e.readiness_score || 0) + '%'; return f; })()),
@@ -295,7 +306,8 @@ async function viewEngagement(id) {
       h('div', {class: 'actions'},
         h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/governance`; }}, 'Rapat & Action Items'),
         h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/reviews`; }}, 'Review & Sign-off'),
-        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/scope-assets`; }}, 'Registri Aset Scope'))),
+        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/scope-assets`; }}, 'Registri Aset Scope'),
+        canManageMembers() && h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/workload-calendar`; }}, 'Kalender Beban'))),
     h('div', {class: 'card'}, h('div', {class: 'between'}, h('h2', {}, `Temuan (${findings.length})`),
       h('div', {class: 'actions'},
         canWrite() && h('button', {disabled: e.status !== 'active', onclick: () => { location.hash = `#/engagements/${id}/findings/new`; }}, '+ Temuan'),
@@ -413,6 +425,58 @@ async function viewGovernance(eid) {
   mount(layout('eng', h('div', {class: 'between'}, h('h1', {}, `Governance — ${e.name}`), back),
     h('p', {class: 'muted'}, 'Alur otomatis: action item dari MoM langsung menjadi tiket. Change request memerlukan approval lead dan reviewer yang berbeda.'),
     kickoffCard, momForm, momCard, actionCard, crForm, crCard));
+}
+
+// ---------- ketersediaan & kalender beban ----------
+async function viewAvailability() {
+  const rows = await api('/availability');
+  const reload = () => viewAvailability().catch(x => toast(x.message, true));
+  const periodType = h('select', {}, opts({leave: 'Cuti', training: 'Pelatihan', other_assignment: 'Tugas lain', other: 'Lainnya'}, 'other'));
+  const start = h('input', {type: 'date', required: true}), end = h('input', {type: 'date', required: true});
+  const reason = h('input', {maxlength: '2000', placeholder: 'Alasan periode tidak tersedia'});
+  const form = h('form', {class: 'card', onsubmit: act(async (ev) => {
+    ev.preventDefault();
+    await api('/availability', {method: 'POST', body: {
+      period_type: periodType.value, start_date: start.value, end_date: end.value, reason: reason.value,
+    }});
+    toast('Periode tidak tersedia disimpan'); reload();
+  })}, h('h2', {}, 'Tambah periode tidak tersedia'),
+    h('div', {class: 'row'}, field('Jenis', periodType), field('Mulai', start), field('Selesai', end), field('Alasan', reason)),
+    h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Simpan periode')));
+  const del = a => act(async () => {
+    if (!confirm('Hapus periode tidak tersedia ini?')) return;
+    await api('/availability/' + a.id, {method: 'DELETE'});
+    toast('Periode dihapus'); reload();
+  });
+  const rowsHtml = rows.map(a => h('tr', {}, h('td', {}, a.period_type), h('td', {}, fmtDate(a.start_date)),
+    h('td', {}, fmtDate(a.end_date)), h('td', {class: 'muted'}, a.reason || '-'),
+    h('td', {}, h('button', {class: 'warn', onclick: del(a)}, 'Hapus'))));
+  mount(layout('avail', h('h1', {}, 'Ketersediaan Penguji'),
+    h('p', {class: 'muted'}, 'Catat cuti, pelatihan, atau tugas lain. PM akan melihat periode ini sebagai konflik saat menambahkan anggota engagement.'),
+    form,
+    h('div', {class: 'card'}, h('h2', {}, 'Periode tidak tersedia saya'),
+      rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Jenis', 'Mulai', 'Selesai', 'Alasan', ''].map(x => h('th', {}, x)))),
+        h('tbody', {}, rowsHtml)) : h('p', {class: 'muted'}, 'Belum ada periode tidak tersedia.'))));
+}
+
+async function viewWorkloadCalendar(eid) {
+  const [e, data] = await Promise.all([api('/engagements/' + eid), api(`/engagements/${eid}/workload-calendar`)]);
+  const reload = () => viewWorkloadCalendar(eid).catch(x => toast(x.message, true));
+  const userRows = data.users.map(u => h('tr', {},
+    h('td', {}, `${u.full_name} (@${u.username})`), h('td', {}, u.role), h('td', {}, u.is_member ? 'Ya' : '-'),
+    h('td', {class: 'muted'}, u.unavailability.length
+      ? u.unavailability.map(x => `${x.period_type}: ${x.start_date} s.d. ${x.end_date}`).join('; ') : '-'),
+    h('td', {class: 'muted'}, u.engagements.length
+      ? u.engagements.map(x => `${x.name} (${x.start_date} s.d. ${x.end_date})`).join('; ') : '-'),
+    h('td', {}, u.conflicts.length ? h('span', {class: 'badge warn'}, `${u.conflicts.length} bentrok`) : h('span', {class: 'badge ok'}, 'aman'))));
+  mount(layout('eng',
+    h('div', {class: 'between'}, h('h1', {}, `Kalender Beban — ${e.name}`),
+      h('div', {class: 'actions'}, h('button', {class: 'sec', onclick: reload}, 'Muat ulang'),
+        h('button', {class: 'sec', onclick: () => { location.hash = '#/engagements/' + eid; }}, '← Kembali'))),
+    h('p', {class: 'muted'}, `Periode engagement: ${data.start_date} s.d. ${data.end_date}. Konflik dihitung dari periode tidak tersedia, engagement lain, dan assignment lain.`),
+    h('div', {class: 'card'}, h('h2', {}, 'Beban penguji'),
+      data.users.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Penguji', 'Role', 'Member', 'Tidak tersedia', 'Engagement lain', 'Potensi bentrok'].map(x => h('th', {}, x)))),
+        h('tbody', {}, userRows)) : h('p', {class: 'muted'}, 'Belum ada pengguna aktif.'))));
 }
 
 // ---------- registri aset scope ----------
@@ -1254,6 +1318,8 @@ async function route() {
     if (p[0] === 'engagements' && p[2] === 'governance') return await viewGovernance(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'reviews') return await viewReviews(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'scope-assets') return await viewScopeAssets(+p[1]);
+    if (p[0] === 'engagements' && p[2] === 'workload-calendar' && canManageMembers()) return await viewWorkloadCalendar(+p[1]);
+    if (p[0] === 'availability') return await viewAvailability();
     if (p[0] === 'engagements') return await viewEngagement(+p[1]);
     if (p[0] === 'findings') return await viewFinding(+p[1]);
     if (p[0] === 'templates' && (isStaff() || canManageReportTemplates())) return await viewTemplates();
