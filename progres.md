@@ -206,3 +206,21 @@ Security test: authz per role/field, rate limit, CSRF, SSRF guard webhook/import
 - Search: Elasticsearch self-hosted vs managed vs SQLite FTS awal?
 - Multitenancy: schema-per-tenant vs shared schema + tenant_id?
 - Apakah progres.md ini akan jadi satu dokumen utama atau dibagi per modul?
+
+---
+
+## 26. Status Implementasi per Tahap
+
+- Tahap 0 — Baseline stabil: ✅ (commit `4d4d706`; test backend `93 passed, 1 skipped`; E2E jsdom 15 langkah lulus).
+- Tahap 1 — Sinkronisasi PM–AP: ✅ (ERD, kamus data, dan kontrak API aktif di `docs/ERD.md`, `docs/DATA_DICTIONARY.md`, `docs/API_CONTRACT.md`; generator `backend/scripts/export_contract_docs.py`; test sinkronisasi `backend/tests/test_docs_contract.py`; backend `95 passed, 1 skipped`).
+- Tahap 2 — Usulan Fitur 1 (Registri Aset Scope & Validasi Target Finding): ⏳ belum.
+- Tahap 3 — Usulan Fitur 2 (Penjadwalan Penguji & Deteksi Bentrok): ⏳ belum.
+- Tahap 4 — Usulan Fitur 3 (Tautan Unduh Laporan Final Klien): ⏳ belum.
+- Tahap 5 — Fase 0–1: ⏳ belum.
+- Tahap 6 — Fase 2: ⏳ belum.
+- Tahap 7 — Fase 3: ⏳ belum.
+- Tahap 8 — Fase 4: ⏳ belum.
+- Tahap 9 — Fase 5: ⏳ belum.
+- Tahap 10 — Fase 6: ⏳ belum.
+- Tahap 11 — Fase 7: ⏳ belum.
+- Tahap 12 — Fase 8: ⏳ belum.
