@@ -132,7 +132,7 @@ app = FastAPI(title="SCOPELINE", version="1.1.0", lifespan=lifespan,
               redoc_url=None, openapi_url="/api/openapi.json" if settings.enable_docs else None)
 
 CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'; "
-       "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+       "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
 
 @app.middleware("http")

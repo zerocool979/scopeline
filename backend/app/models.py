@@ -1172,6 +1172,28 @@ class NotificationEscalation(Base):
     notification = relationship("Notification")
 
 
+class NotificationDelivery(Base):
+    """Jejak pengiriman notifikasi multi-channel (in_app, email, webhook, slack, telegram)."""
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (Index("ix_notification_deliveries_notification", "notification_id"),)
+    id = Column(Integer, primary_key=True)
+    notification_id = Column(Integer, ForeignKey("notifications.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    channel = Column(String(24), nullable=False)
+    target = Column(String(255), default="", nullable=False)
+    status = Column(String(16), default="sent", nullable=False)
+    reason = Column(String(64), default="", nullable=False)
+    provider = Column(String(64), default="", nullable=False)
+    attempts = Column(Integer, default=1, nullable=False)
+    last_error = Column(Text, default="", nullable=False)
+    sent_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    notification = relationship("Notification")
+    user = relationship("User", foreign_keys=[user_id])
+
+
 class SeverityOverride(Base):
     """Catatan override severity temuan oleh klien/lead."""
     __tablename__ = "severity_overrides"

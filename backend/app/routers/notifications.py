@@ -1,25 +1,32 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from .. import audit
 from ..automation_service import sla_sweep
-from ..database import get_db
+from ..database import SessionLocal, get_db
 from ..deps import (
     STAFF,
     accessible_engagements,
     current_user,
     load_engagement,
+    realtime_user,
     require_roles,
 )
 from ..models import (
     Notification,
+    NotificationDelivery,
     NotificationDigest,
     NotificationEscalation,
     NotificationPreference,
     User,
     utcnow,
 )
+from ..notification_delivery import CHANNELS, dispatch_notification
+from ..realtime import clamp_timeout, stream_user_notifications, with_ready
 from ..schemas import (
+    NotificationDeliverIn,
+    NotificationDeliveryOut,
     NotificationDigestIn,
     NotificationDigestOut,
     NotificationEscalationIn,
@@ -32,6 +39,8 @@ from ..schemas import (
     NotificationPreferenceUpdate,
     NotificationUpdate,
 )
+
+SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"}
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
@@ -136,6 +145,34 @@ def count_unread_notifications(
     return {"count": count}
 
 
+@router.get("/stream")
+def stream_notifications(
+    request: Request,
+    after_id: int | None = Query(None, ge=0),
+    timeout: float = Query(25.0, ge=0, le=60),
+    user: User = Depends(realtime_user),
+):
+    with SessionLocal() as db:
+        actor = db.get(User, user.id)
+        if actor is not None:
+            _sweep_user_sla(db, actor)
+            db.commit()
+        if after_id is None:
+            last = (
+                db.query(Notification.id)
+                .filter(Notification.user_id == user.id)
+                .order_by(Notification.id.desc())
+                .first()
+            )
+            after_id = last[0] if last else 0
+    return StreamingResponse(
+        with_ready(stream_user_notifications(user.id, after_id, clamp_timeout(timeout), request),
+                   {"user_id": user.id, "after_id": after_id}),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+    )
+
+
 @router.get("", response_model=list[NotificationOut])
 def list_notifications(
     db: Session = Depends(get_db),
@@ -173,9 +210,51 @@ def create_notification(
     )
     db.add(n)
     db.flush()
+    dispatch_notification(db, n)
     audit.log(db, user, "notification_created", "notification", n.id, data.title)
     db.commit()
     return NotificationOut.model_validate(n)
+
+
+@router.get("/{nid}/deliveries", response_model=list[NotificationDeliveryOut])
+def list_notification_deliveries(
+    nid: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    n = db.get(Notification, nid)
+    if not n or n.user_id != user.id:
+        raise HTTPException(404, "Notifikasi tidak ditemukan")
+    rows = (
+        db.query(NotificationDelivery)
+        .filter(NotificationDelivery.notification_id == nid)
+        .order_by(NotificationDelivery.id.desc())
+        .all()
+    )
+    return [NotificationDeliveryOut.model_validate(d) for d in rows]
+
+
+@router.post("/{nid}/deliver", response_model=NotificationDeliveryOut, status_code=201)
+def deliver_notification(
+    nid: int,
+    data: NotificationDeliverIn | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    n = db.get(Notification, nid)
+    if not n or n.user_id != user.id:
+        raise HTTPException(404, "Notifikasi tidak ditemukan")
+    channel = (data.channel if data and data.channel else "")
+    if channel:
+        if channel not in CHANNELS:
+            raise HTTPException(400, "Channel tidak didukung")
+        rows = dispatch_notification(db, n, [channel])
+    else:
+        rows = dispatch_notification(db, n)
+    row = rows[0]
+    audit.log(db, user, "notification_delivered", "notification", nid, row.channel)
+    db.commit()
+    return NotificationDeliveryOut.model_validate(row)
 
 
 @router.patch("/{nid}", response_model=NotificationOut)

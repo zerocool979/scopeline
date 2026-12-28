@@ -17,6 +17,9 @@ def notify(db: Session, user_id: int, kind: str, title: str, body: str = "",
                        body=body[:500], entity_type=entity_type, entity_id=entity_id,
                        link=link[:255], created_at=utcnow())
     db.add(row)
+    db.flush()
+    from .notification_delivery import dispatch_notification
+    dispatch_notification(db, row)
     return row
 
 

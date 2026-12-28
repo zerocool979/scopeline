@@ -1497,6 +1497,31 @@ class NotificationOut(BaseModel):
     created_at: datetime
 
 
+class NotificationDeliverIn(BaseModel):
+    channel: str | None = Field(default=None, max_length=24)
+
+
+class NotificationDeliveryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    notification_id: int
+    user_id: int
+    channel: str
+    target: str
+    status: str
+    reason: str
+    provider: str
+    attempts: int
+    last_error: str
+    sent_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class TypingIn(BaseModel):
+    typing: bool = True
+
+
 # ---------- Section 9: Finding & Evidence ----------
 
 class FindingUpdateExtended(BaseModel):

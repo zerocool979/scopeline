@@ -1,9 +1,9 @@
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from .database import get_db
+from .database import SessionLocal, get_db
 from .models import Engagement, User
 from .security import decode_token
 
@@ -21,18 +21,32 @@ NOTE_ROLES = ("lead", "tester", "reviewer")
 AUDIT_ROLES = ("admin", "lead")
 
 
-def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer),
-                 db: Session = Depends(get_db)) -> User:
-    if not creds:
-        raise HTTPException(401, "Belum masuk")
+def _user_from_token(db: Session, raw: str) -> User:
     try:
-        payload = decode_token(creds.credentials)
+        payload = decode_token(raw)
         user = db.get(User, int(payload["sub"]))
     except (jwt.PyJWTError, KeyError, ValueError):
         raise HTTPException(401, "Token tidak valid")
     if not user or not user.is_active or payload.get("tv") != user.token_version:
         raise HTTPException(401, "Sesi tidak valid")
     return user
+
+
+def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+                 db: Session = Depends(get_db)) -> User:
+    if not creds:
+        raise HTTPException(401, "Belum masuk")
+    return _user_from_token(db, creds.credentials)
+
+
+def realtime_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+                  token: str | None = Query(None)) -> User:
+    """Auth untuk SSE: EventSource tidak bisa mengirim header, jadi token boleh lewat query."""
+    raw = creds.credentials if creds else (token or "")
+    if not raw:
+        raise HTTPException(401, "Belum masuk")
+    with SessionLocal() as db:
+        return _user_from_token(db, raw)
 
 
 def require_roles(*roles: str):

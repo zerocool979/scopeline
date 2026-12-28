@@ -85,8 +85,12 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | POST | `/api/engagements/{eid}/chat/channels` | `chat.create_channel` | chat | ChannelOut |
 | GET | `/api/engagements/{eid}/chat/channels/{cid}/messages` | `chat.list_messages` | chat | list |
 | POST | `/api/engagements/{eid}/chat/channels/{cid}/messages` | `chat.post_message` | chat | ChatMessageOut |
+| GET | `/api/engagements/{eid}/chat/channels/{cid}/presence` | `chat.get_presence` | chat | dict |
+| GET | `/api/engagements/{eid}/chat/channels/{cid}/stream` | `chat.stream_messages` | chat | - |
+| POST | `/api/engagements/{eid}/chat/channels/{cid}/typing` | `chat.set_typing` | chat | dict |
 | DELETE | `/api/engagements/{eid}/chat/messages/{mid}` | `chat.delete_message` | chat | - |
 | PATCH | `/api/engagements/{eid}/chat/messages/{mid}` | `chat.edit_message` | chat | ChatMessageOut |
+| POST | `/api/engagements/{eid}/chat/messages/{mid}/read` | `chat.mark_message_read` | chat | ChatMessageOut |
 | GET | `/api/engagements/{eid}/comments` | `collab.list_comments` | collaboration | - |
 | POST | `/api/engagements/{eid}/comments` | `collab.create_comment` | collaboration | - |
 | GET | `/api/engagements/{eid}/comparison` | `reports.comparison` | reports | - |
@@ -288,9 +292,12 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | DELETE | `/api/notifications/preferences/{pid}` | `notifications.delete_notification_preference` | notifications | - |
 | PATCH | `/api/notifications/preferences/{pid}` | `notifications.update_notification_preference` | notifications | NotificationPreferenceOut |
 | POST | `/api/notifications/read-all` | `notifications.mark_all_notifications_read` | notifications | dict |
+| GET | `/api/notifications/stream` | `notifications.stream_notifications` | notifications | - |
 | GET | `/api/notifications/unread-count` | `notifications.count_unread_notifications` | notifications | dict |
 | DELETE | `/api/notifications/{nid}` | `notifications.delete_notification` | notifications | - |
 | PATCH | `/api/notifications/{nid}` | `notifications.update_notification` | notifications | NotificationOut |
+| POST | `/api/notifications/{nid}/deliver` | `notifications.deliver_notification` | notifications | NotificationDeliveryOut |
+| GET | `/api/notifications/{nid}/deliveries` | `notifications.list_notification_deliveries` | notifications | list |
 | POST | `/api/notifications/{nid}/read` | `notifications.mark_notification_read` | notifications | NotificationOut |
 | GET | `/api/platform` | `platform.get_platform_status` | platform | - |
 | GET | `/api/platform/metrics` | `platform.get_platform_metrics` | platform | - |

@@ -419,6 +419,21 @@ erDiagram
         datetime updated_at
         int updated_by_id FK
     }
+    notification_deliveries {
+        int id PK
+        int notification_id FK
+        int user_id FK
+        string channel
+        string target
+        string status
+        string reason
+        string provider
+        int attempts
+        text last_error
+        datetime sent_at
+        datetime created_at
+        datetime updated_at
+    }
     notification_escalations {
         int id PK
         int notification_id FK
@@ -886,6 +901,8 @@ erDiagram
     engagements ||--o{ notes : "engagement_id -> engagements.id"
     users ||--o{ notes : "owner_id -> users.id"
     users ||--o{ notes : "updated_by_id -> users.id"
+    notifications ||--o{ notification_deliveries : "notification_id -> notifications.id"
+    users ||--o{ notification_deliveries : "user_id -> users.id"
     notifications ||--o{ notification_escalations : "notification_id -> notifications.id"
     engagements ||--o{ report_approvals : "engagement_id -> engagements.id"
     users ||--o{ report_approvals : "approved_by_id -> users.id"

@@ -763,3 +763,14 @@ textarea.mono { font-size: .82rem; line-height: 1.55; min-height: 20rem; }
 .reply-depth-4 { padding-left: 96px; }
 .reply-depth-5 { padding-left: 120px; }
 /* ---------- end ---------- */
+
+/* ---------- Chat realtime ---------- */
+.chat-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 1rem; }
+.chat-channels { display: flex; flex-direction: column; gap: .4rem; }
+.chat-channel { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .5rem .75rem; cursor: pointer; }
+.chat-channel.on { border-color: var(--color-lime); }
+.chat-messages { display: flex; flex-direction: column; gap: .5rem; max-height: 45vh; overflow-y: auto; margin-bottom: .75rem; }
+.chat-message { padding: .5rem .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.chat-message-meta { font-size: .78rem; color: var(--mute); margin-bottom: .2rem; display: flex; justify-content: space-between; gap: .5rem; }
+.chat-message-body { white-space: pre-wrap; }
+@media (max-width: 760px) { .chat-layout { grid-template-columns: minmax(0, 1fr); } }

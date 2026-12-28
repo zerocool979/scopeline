@@ -357,6 +357,31 @@ async function step(name, fn) {
     await lead.see('Buat tautan unduh klien');
   });
 
+  await step('UI chat tim realtime: channel, kirim pesan, sinkronisasi lintas pengguna', async () => {
+    const lead = ctx.lead;
+    const tester = ctx.tester;
+    lead.go(ctx.engHash); await lead.see('Governance & operasional');
+    await lead.click('Chat Tim'); await lead.see('Chat Tim —');
+    const form = lead.card('Channel baru');
+    lead.set(lead.label('Nama channel', form), 'Koordinasi');
+    await lead.click('Buat channel', form);
+    await lead.seeToast('Channel dibuat');
+    await lead.see('# Koordinasi');
+    tester.go(ctx.engHash + '/chat'); await tester.see('Chat Tim —');
+    await tester.see('# Koordinasi');
+    const input = await waitFor(() => tester.q('#chat-input'), 'input chat');
+    tester.set(input, 'Halo tim dari penguji');
+    await tester.click('Kirim');
+    await tester.see('Halo tim dari penguji');
+    await lead.see('Halo tim dari penguji');
+    const leadInput = await waitFor(() => lead.q('#chat-input'), 'input chat lead');
+    lead.set(leadInput, 'Diterima, lanjut koordinasi');
+    await lead.click('Kirim');
+    await lead.see('Diterima, lanjut koordinasi');
+    await tester.see('Diterima, lanjut koordinasi');
+    lead.go('#/'); await lead.see('Dasbor');
+  });
+
   console.log(`\n${passed} langkah lulus`);
   process.exit(process.exitCode || 0);  // jendela jsdom tidak ditutup: hindari galat dari permintaan yang masih berjalan
 })().catch(e => { console.error('\nGAGAL: ' + e.message); process.exitCode = 1; setTimeout(() => process.exit(1), 100); });

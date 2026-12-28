@@ -84,7 +84,7 @@ const canSeeAudit = () => ['admin', 'lead'].includes(state.user.role);
 const canWrite = () => state.user.role === 'tester';
 const field = (label, input) => h('div', {class: 'field'}, h('label', {class: 'label'}, label), input);
 const opts = (map, sel) => Object.entries(map).map(([k, v]) => h('option', {value: k, selected: k === sel}, v));
-function logout() { sessionStorage.removeItem('scopeline_token'); state.token = null; state.user = null; location.hash = ''; route(); }
+function logout() { cleanupRealtime(); sessionStorage.removeItem('scopeline_token'); state.token = null; state.user = null; location.hash = ''; route(); }
 
 // ---------- layout ----------
 function ico(paths) {
@@ -184,6 +184,188 @@ async function refreshNotificationBadge() {
       }
     });
   } catch (_) { /* badge tidak boleh mengganggu navigasi */ }
+}
+
+// ---------- realtime (SSE + polling fallback) ----------
+const CHAT_TYPES = {general: 'Umum', findings: 'Temuan', coordination: 'Koordinasi'};
+let chatStream = null, chatPoll = null, chatPresencePoll = null, chatRetryTimer = null;
+let notifStream = null, notifRetryTimer = null;
+
+function cleanupChatRealtime() {
+  if (chatStream) { chatStream.close(); chatStream = null; }
+  if (chatPoll) { clearInterval(chatPoll); chatPoll = null; }
+  if (chatPresencePoll) { clearInterval(chatPresencePoll); chatPresencePoll = null; }
+  if (chatRetryTimer) { clearTimeout(chatRetryTimer); chatRetryTimer = null; }
+}
+function cleanupRealtime() {
+  cleanupChatRealtime();
+  if (notifStream) { notifStream.close(); notifStream = null; }
+  if (notifRetryTimer) { clearTimeout(notifRetryTimer); notifRetryTimer = null; }
+}
+function ensureNotificationStream() {
+  if (!state.token || typeof EventSource === 'undefined' || notifStream) return;
+  const connect = () => {
+    if (!state.token) return;
+    const es = new EventSource('/api/notifications/stream?token=' + encodeURIComponent(state.token));
+    notifStream = es;
+    es.addEventListener('message', () => { refreshNotificationBadge(); fetchNotifications(); });
+    es.addEventListener('timeout', () => {
+      es.close();
+      if (notifStream === es) notifStream = null;
+      if (state.token) notifRetryTimer = setTimeout(connect, 300);
+    });
+    es.onerror = () => {
+      es.close();
+      if (notifStream === es) notifStream = null;
+      if (state.token) notifRetryTimer = setTimeout(connect, 2000);
+    };
+  };
+  connect();
+}
+
+async function viewChat(eid) {
+  cleanupChatRealtime();
+  const [e, channels] = await Promise.all([api('/engagements/' + eid), api(`/engagements/${eid}/chat/channels`)]);
+  const names = new Map((e.members || []).map(m => [m.id, m.full_name]));
+  let active = null, generation = 0, typingSent = false, typingTimer = null;
+  const seen = new Set();
+  let messages = [];
+
+  const channelList = h('div', {class: 'chat-channels', id: 'chat-channels'});
+  const msgPanel = h('div', {class: 'chat-messages', id: 'chat-messages'});
+  const typingEl = h('div', {class: 'muted', id: 'chat-typing'});
+  const input = h('textarea', {class: 'reply-textarea', id: 'chat-input', maxlength: '10000', placeholder: 'Tulis pesan...'});
+
+  const renderMessages = () => {
+    msgPanel.replaceChildren(...(messages.length ? messages.slice().sort((a, b) => a.id - b.id).map(m => h('div', {class: 'chat-message'},
+      h('div', {class: 'chat-message-meta'}, h('span', {}, names.get(m.author_id) || ('Pengguna #' + m.author_id)),
+        h('span', {}, String(m.created_at).replace('T', ' ').slice(0, 16))),
+      h('div', {class: 'chat-message-body'}, m.body))) : [h('p', {class: 'muted'}, 'Belum ada pesan di channel ini.')]));
+  };
+  const applyMessage = (m, markRead) => {
+    if (!m || seen.has(m.id)) return;
+    seen.add(m.id);
+    messages.push(m);
+    renderMessages();
+    if (markRead && m.author_id !== state.user.id) {
+      api(`/engagements/${eid}/chat/messages/${m.id}/read`, {method: 'POST'}).catch(() => {});
+    }
+  };
+  const renderChannels = () => {
+    channelList.replaceChildren(...(channels.length ? channels.map(c => h('button', {
+      type: 'button', class: 'chat-channel' + (active && active.id === c.id ? ' on' : ''),
+      onclick: () => selectChannel(c),
+    }, `# ${c.name}`, h('div', {class: 'muted'}, (CHAT_TYPES[c.type] || c.type)))) : [h('p', {class: 'muted'}, 'Belum ada channel.')]));
+  };
+  const stopTyping = () => {
+    clearTimeout(typingTimer); typingTimer = null;
+    if (typingSent && active) {
+      typingSent = false;
+      api(`/engagements/${eid}/chat/channels/${active.id}/typing`, {method: 'POST', body: {typing: false}}).catch(() => {});
+    }
+  };
+  const selectChannel = async (c) => {
+    cleanupChatRealtime();
+    stopTyping();
+    const gen = ++generation;
+    active = c; messages = []; seen.clear(); renderChannels(); renderMessages(); typingEl.textContent = '';
+    let lastId = 0;
+    try {
+      const rows = await api(`/engagements/${eid}/chat/channels/${c.id}/messages?limit=200`);
+      if (gen !== generation) return;
+      rows.slice().reverse().forEach(m => applyMessage(m, true));
+      lastId = messages.reduce((mx, m) => Math.max(mx, m.id), 0);
+    } catch (err) { toast(err.message, true); return; }
+    const cid = c.id;
+    const poll = async () => {
+      if (gen !== generation) return;
+      try {
+        const rows = await api(`/engagements/${eid}/chat/channels/${cid}/messages?limit=200`);
+        if (gen !== generation) return;
+        rows.slice().reverse().forEach(m => { lastId = Math.max(lastId, m.id); applyMessage(m, true); });
+      } catch (_) { /* dicoba lagi pada interval berikutnya */ }
+    };
+    if (typeof EventSource !== 'undefined') {
+      const connect = () => {
+        if (gen !== generation) return;
+        const es = new EventSource(`/api/engagements/${eid}/chat/channels/${cid}/stream?token=${encodeURIComponent(state.token)}&after_id=${lastId}`);
+        chatStream = es;
+        es.addEventListener('ready', ev => {
+          try { const d = JSON.parse(ev.data); lastId = Math.max(lastId, d.after_id || 0); } catch (_) {}
+        });
+        es.addEventListener('message', ev => {
+          try { const m = JSON.parse(ev.data); lastId = Math.max(lastId, m.id); applyMessage(m, true); } catch (_) {}
+        });
+        es.addEventListener('timeout', ev => {
+          try { const d = JSON.parse(ev.data); lastId = Math.max(lastId, d.after_id || 0); } catch (_) {}
+          es.close(); if (chatStream === es) chatStream = null;
+          if (gen === generation) chatRetryTimer = setTimeout(connect, 250);
+        });
+        es.onerror = () => {
+          es.close(); if (chatStream === es) chatStream = null;
+          if (gen === generation) chatRetryTimer = setTimeout(connect, 2000);
+        };
+      };
+      connect();
+    } else {
+      chatPoll = setInterval(poll, 1200);
+    }
+    chatPresencePoll = setInterval(async () => {
+      if (gen !== generation) return;
+      try {
+        const p = await api(`/engagements/${eid}/chat/channels/${cid}/presence`);
+        if (gen !== generation) return;
+        const typing = (p.typing || []).filter(uid => uid !== state.user.id).map(uid => names.get(uid) || ('Pengguna #' + uid));
+        typingEl.textContent = typing.length ? typing.join(', ') + ' sedang mengetik...' : '';
+      } catch (_) { /* presence opsional */ }
+    }, 1500);
+  };
+
+  const sendBtn = h('button', {type: 'submit'}, 'Kirim');
+  input.addEventListener('input', () => {
+    if (!active) return;
+    if (!typingSent) {
+      typingSent = true;
+      api(`/engagements/${eid}/chat/channels/${active.id}/typing`, {method: 'POST', body: {typing: true}}).catch(() => {});
+    }
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(stopTyping, 3000);
+  });
+  const sendForm = h('form', {onsubmit: act(async (ev) => {
+    ev.preventDefault();
+    if (!active) throw new Error('Pilih channel terlebih dahulu');
+    const body = input.value.trim();
+    if (!body) throw new Error('Pesan kosong');
+    const m = await api(`/engagements/${eid}/chat/channels/${active.id}/messages`, {method: 'POST', body: {body}});
+    input.value = '';
+    stopTyping();
+    applyMessage(m, false);
+  })}, input, h('div', {class: 'actions'}, sendBtn));
+
+  const createCard = isStaff() && h('form', {class: 'card', onsubmit: act(async (ev) => {
+    ev.preventDefault();
+    const nameInput = ev.currentTarget.querySelector('input[name=channel-name]');
+    const typeInput = ev.currentTarget.querySelector('select[name=channel-type]');
+    if (!nameInput.value.trim()) throw new Error('Nama channel wajib diisi');
+    await api(`/engagements/${eid}/chat/channels`, {method: 'POST', body: {name: nameInput.value.trim(), type: typeInput.value}});
+    toast('Channel dibuat');
+    viewChat(eid).catch(x => toast(x.message, true));
+  })}, h('h2', {}, 'Channel baru'),
+  h('div', {class: 'row'}, field('Nama channel', h('input', {name: 'channel-name', maxlength: '100'})),
+    field('Jenis', h('select', {name: 'channel-type'}, opts(CHAT_TYPES, 'general')))),
+  h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Buat channel')));
+
+  mount(layout('eng',
+    h('div', {class: 'between'}, h('h1', {}, 'Chat Tim — ' + e.name),
+      h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${eid}`; }}, '← Kembali ke engagement')),
+    h('div', {class: 'card'}, h('h2', {}, 'Channel'),
+      h('div', {class: 'chat-layout'}, channelList,
+        h('div', {}, h('div', {class: 'between'}, h('span', {class: 'muted'}, 'Pesan realtime'), typingEl),
+          msgPanel, sendForm))),
+    createCard));
+  renderChannels();
+  renderMessages();
+  if (channels.length) await selectChannel(channels[0]);
 }
 
 // ---------- login ----------
@@ -308,6 +490,7 @@ async function viewEngagement(id) {
         h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/governance`; }}, 'Rapat & Action Items'),
         h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/reviews`; }}, 'Review & Sign-off'),
         h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/scope-assets`; }}, 'Registri Aset Scope'),
+        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/chat`; }}, 'Chat Tim'),
         canManageMembers() && h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/workload-calendar`; }}, 'Kalender Beban'))),
     h('div', {class: 'card'}, h('div', {class: 'between'}, h('h2', {}, `Temuan (${findings.length})`),
       h('div', {class: 'actions'},
@@ -1364,9 +1547,11 @@ async function viewTicket(tid) {
 // ---------- penugasan ----------
 async function route() {
   if (!state.token) return renderLogin();
+  cleanupChatRealtime();
   try {
     if (!state.user) state.user = await api('/auth/me');
     refreshNotificationBadge();
+    ensureNotificationStream();
     const hash = location.hash.replace(/^#\/?/, '');
     if (hash === 'main') return;
     const p = hash.split('/').filter(Boolean);
@@ -1376,6 +1561,7 @@ async function route() {
     if (p[0] === 'engagements' && p[2] === 'governance') return await viewGovernance(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'reviews') return await viewReviews(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'scope-assets') return await viewScopeAssets(+p[1]);
+    if (p[0] === 'engagements' && p[2] === 'chat') return await viewChat(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'report-links' && canManageMembers()) return await viewReportLinks(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'workload-calendar' && canManageMembers()) return await viewWorkloadCalendar(+p[1]);
     if (p[0] === 'availability') return await viewAvailability();
