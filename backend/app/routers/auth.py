@@ -49,12 +49,20 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     if user.locked_until and user.locked_until > now:
         raise HTTPException(429, "Akun terkunci sementara karena terlalu banyak percobaan gagal")
     ok = user.is_active and verify_password(user.password_hash, data.password)
-    if ok and user.totp_enabled:
-        try:
-            totp_secret = decrypt_totp_secret(user.totp_secret or "")
-        except ValueError:
-            totp_secret = None
-        ok = bool(data.otp and totp_secret) and pyotp.TOTP(totp_secret).verify(data.otp, valid_window=1)
+    if ok:
+        # Enforcing MFA untuk Project Manager dan Engineer-Head Offensive Security
+        if user.role in ("lead", "reviewer") and not user.totp_enabled:
+            audit.log(db, user, "login_mfa_required", "user", user.id)
+            db.commit()
+            raise HTTPException(403, "MFA wajib diaktifkan untuk peran ini. Silakan atur kata sandi satu waktu (TOTP).")
+        if user.totp_enabled:
+            if not data.otp and user.role in ("lead", "reviewer"):
+                raise HTTPException(403, "Kode MFA wajib untuk login peran ini")
+            try:
+                totp_secret = decrypt_totp_secret(user.totp_secret or "")
+            except ValueError:
+                totp_secret = None
+            ok = bool(data.otp and totp_secret) and pyotp.TOTP(totp_secret).verify(data.otp, valid_window=1)
         # Migrate an existing plaintext MFA seed after its owner proves possession.
         if ok and user.totp_secret and not is_totp_secret_encrypted(user.totp_secret):
             user.totp_secret = encrypt_totp_secret(totp_secret)
@@ -120,6 +128,8 @@ def mfa_enable(data: OtpIn, user: User = Depends(current_user), db: Session = De
 def mfa_disable(data: PasswordIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if not verify_password(user.password_hash, data.password):
         raise HTTPException(400, "Kata sandi salah")
+    if user.role in ("lead", "reviewer"):
+        raise HTTPException(403, "Project Manager dan Engineer-Head tidak dapat menonaktifkan MFA")
     user.totp_enabled = False
     user.totp_secret = None
     audit.log(db, user, "mfa_disabled", "user", user.id)

@@ -5,19 +5,26 @@ import uuid
 from datetime import date
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import ValidationError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .. import audit
+from ..automation_service import (
+    ensure_regression_check,
+    ensure_remediation_ticket,
+    record_ticket_status_change,
+)
 from ..config import settings
 from ..cvss import CvssError, calculate, nomenclature, normalize_vector
 from ..database import get_db
 from ..deps import AUTHORS, REVIEWERS, STAFF, TEXT_EDITORS, WRITERS, current_user, load_engagement, require_roles
-from ..models import AuditLog, Engagement, Evidence, Finding, FindingTemplate, Retest, User
-from ..schemas import CvssIn, FindingIn, FindingStatusIn, FindingUpdate, RetestIn, ReviewIn, TemplateIn
+from ..models import AuditLog, Engagement, Evidence, Finding, FindingTemplate, Retest, Ticket, User, utcnow
+from ..notifications import engagement_recipients, notify, notify_many
+from ..schemas import CvssIn, FindingIn, FindingStatusIn, FindingUpdate, RetestIn, RetestOut, ReviewIn, TemplateIn
+from ..security import decrypt_evidence, encrypt_evidence
 
 router = APIRouter(prefix="/api", tags=["findings"])
 
@@ -116,9 +123,32 @@ def cvss_calc(data: CvssIn, _: User = Depends(current_user)):
 
 
 @router.get("/engagements/{eid}/findings")
-def list_findings(eid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def list_findings(eid: int, db: Session = Depends(get_db), user: User = Depends(current_user),
+                  search: str | None = Query(None, min_length=1, max_length=200),
+                  status: str | None = Query(None),
+                  severity: str | None = Query(None),
+                  review_status: str | None = Query(None),
+                  sort_by: str = Query(
+                      "number",
+                      pattern="^(id|number|title|cvss_score|severity|status|review_status|due_date|created_at|updated_at)$",
+                  ),
+                  sort_dir: str = Query("asc", pattern="^(asc|desc)$"),
+                  limit: int = Query(100, ge=1, le=1000),
+                  offset: int = Query(0, ge=0)):
     e = load_engagement(db, user, eid)
-    return [_out(f, user) for f in e.findings]
+    rows = list(e.findings)
+    if search:
+        needle = search.lower()
+        rows = [f for f in rows if needle in f.title.lower() or needle in f.description.lower()]
+    if status:
+        rows = [f for f in rows if f.status == status]
+    if severity:
+        rows = [f for f in rows if f.severity == severity]
+    if review_status:
+        rows = [f for f in rows if f.review_status == review_status]
+    reverse = sort_dir == "desc"
+    rows.sort(key=lambda f: getattr(f, sort_by), reverse=reverse)
+    return [_out(f, user) for f in rows[offset:offset + limit]]
 
 
 @router.post("/engagements/{eid}/findings", status_code=201)
@@ -127,6 +157,8 @@ def create_finding(eid: int, data: FindingIn, db: Session = Depends(get_db),
     e = load_engagement(db, user, eid)
     _ensure_active(e)
     f = _create_finding(db, e, user, data)
+    notify_many(db, engagement_recipients(e), "review", f"Temuan baru: {f.title}",
+                f"F-{f.number:03d} · {f.severity}", "finding", f.id, f"#/findings/{f.id}", user.id)
     db.commit()
     return _out(f, user)
 
@@ -233,30 +265,74 @@ def review_finding(fid: int, data: ReviewIn, db: Session = Depends(get_db), user
             if f.created_by_id == user.id:
                 raise HTTPException(403, "Tidak dapat menyetujui temuan buatan sendiri (empat mata)")
             f.review_status = "approved"
+            ensure_remediation_ticket(db, f, user)
         else:
             if not data.note.strip():
                 raise HTTPException(422, "Catatan wajib diisi saat meminta perubahan")
             f.review_status = "changes_requested"
         f.review_note = data.note.strip()
     audit.log(db, user, f"finding_review_{data.action}", "finding", f.id, data.note[:300])
+    link = f"#/findings/{f.id}"
+    if data.action == "submit":
+        notify_many(db, [m.id for m in e.members if m.role == "reviewer"], "review",
+                    f"Review diminta: {f.title}", data.note[:300], "finding", f.id, link, user.id)
+    elif f.created_by_id:
+        notify(db, f.created_by_id, "approval",
+               f"Review {f.review_status}: {f.title}", data.note[:300], "finding", f.id, link, user.id)
+    db.commit()
+    return _out(f, user)
+
+
+def _record_retest(db: Session, f: Finding, e: Engagement, data: RetestIn, user: User) -> Retest:
+    """Catat satu ronde retest dan jalankan otomasi terkait."""
+    nxt = (db.query(func.max(Retest.round_no)).filter(Retest.finding_id == f.id).scalar() or 0) + 1
+    r = Retest(finding_id=f.id, round_no=nxt, result=data.result, tested_at=data.tested_at or date.today(),
+               notes=data.notes.strip(), tester_id=user.id)
+    db.add(r)
+    db.flush()
+    old = f.status
+    f.status = "retest_passed" if data.result == "passed" else "open"
+    # Auto-close linked tickets and schedule regression check when retest passed.
+    if data.result == "passed":
+        linked_tickets = db.query(Ticket).filter(
+            Ticket.finding_id == f.id,
+            Ticket.status.notin_(("done", "cancelled")),
+        ).all()
+        for lt in linked_tickets:
+            lt.status = "done"
+            lt.closed_at = utcnow()
+            record_ticket_status_change(db, lt, "done")
+        ensure_regression_check(db, f, r, user)
+    audit.log(db, user, "retest_recorded", "finding", f.id, f"ronde {nxt}: {data.result}; {old}->{f.status}")
+    targets = [m.id for m in e.members if m.role in ("lead", "reviewer")]
+    if f.created_by_id:
+        targets.append(f.created_by_id)
+    notify_many(db, targets, "retest", f"Retest ronde {nxt}: {data.result} — {f.title}",
+                data.notes[:300], "finding", f.id, f"#/findings/{f.id}", user.id)
+    return r
+
+
+@router.post("/engagements/{eid}/findings/{fid}/retests", status_code=201)
+def add_retest(eid: int, fid: int, data: RetestIn, db: Session = Depends(get_db),
+               user: User = Depends(require_roles(*WRITERS))):
+    """Catat satu ronde retest. Hasil 'passed' -> status lulus retest; 'failed'/'partial' -> terbuka kembali."""
+    e = load_engagement(db, user, eid)
+    f = db.query(Finding).filter(Finding.id == fid, Finding.engagement_id == eid).first()
+    if not f:
+        raise HTTPException(404, "Temuan tidak ditemukan")
+    _ensure_active(e)
+    _record_retest(db, f, e, data, user)
     db.commit()
     return _out(f, user)
 
 
 @router.post("/findings/{fid}/retests", status_code=201)
-def add_retest(fid: int, data: RetestIn, db: Session = Depends(get_db),
-               user: User = Depends(require_roles(*WRITERS))):
-    """Catat satu ronde retest. Hasil 'passed' -> status lulus retest; 'failed'/'partial' -> terbuka kembali."""
+def add_retest_legacy(fid: int, data: RetestIn, db: Session = Depends(get_db),
+                      user: User = Depends(require_roles(*WRITERS))):
+    """Alias API lama: POST /api/findings/{fid}/retests."""
     f, e = _load_finding(db, user, fid)
     _ensure_active(e)
-    nxt = (db.query(func.max(Retest.round_no)).filter(Retest.finding_id == f.id).scalar() or 0) + 1
-    r = Retest(finding_id=f.id, round_no=nxt, result=data.result, tested_at=data.tested_at or date.today(),
-               notes=data.notes.strip(), tester_id=user.id)
-    db.add(r)
-    old = f.status
-    f.status = "retest_passed" if data.result == "passed" else "open"
-    db.flush()
-    audit.log(db, user, "retest_recorded", "finding", f.id, f"ronde {nxt}: {data.result}; {old}->{f.status}")
+    _record_retest(db, f, e, data, user)
     db.commit()
     return _out(f, user)
 
@@ -272,6 +348,43 @@ def upload_retest_evidence(rid: int, file: UploadFile = File(...), db: Session =
     _store_evidence(db, user, f, file, retest=r)
     db.commit()
     return _out(f, user)
+
+
+@router.get("/engagements/{eid}/retests/{rt_id}", response_model=RetestOut)
+def get_retest_by_id(
+    eid: int,
+    rt_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    load_engagement(db, user, eid)
+    r = db.get(Retest, rt_id)
+    if not r:
+        raise HTTPException(404, "Retest tidak ditemukan")
+    f = db.query(Finding).filter(Finding.id == r.finding_id, Finding.engagement_id == eid).first()
+    if not f:
+        raise HTTPException(404, "Temuan tidak ditemukan")
+    return RetestOut.model_validate(r)
+
+
+@router.delete("/engagements/{eid}/retests/{rt_id}", status_code=204)
+def delete_retest_legacy(
+    eid: int,
+    rt_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("lead", "tester", "reviewer")),
+):
+    load_engagement(db, user, eid)
+    r = db.get(Retest, rt_id)
+    if not r:
+        raise HTTPException(404, "Retest tidak ditemukan")
+    f = db.query(Finding).filter(Finding.id == r.finding_id, Finding.engagement_id == eid).first()
+    if not f:
+        raise HTTPException(404, "Temuan tidak ditemukan")
+    db.delete(r)
+    audit.log(db, user, "retest_deleted", "retest", rt_id, f"finding:{f.id}")
+    db.commit()
+    return None
 
 
 @router.get("/findings/{fid}/history")
@@ -310,12 +423,14 @@ def _store_evidence(db: Session, user: User, f: Finding, file: UploadFile, retes
     if (magic and not data.startswith(magic)) or (magic is None and b"\x00" in data):
         raise HTTPException(415, "Isi berkas tidak sesuai dengan ekstensinya")
     stored = uuid.uuid4().hex
+    original_size = len(data)
+    enc_data = encrypt_evidence(data)
     if not settings.evidence_in_db:
-        (settings.evidence_dir / stored).write_bytes(data)
+        (settings.evidence_dir / stored).write_bytes(enc_data)
     name = re.sub(r"[^A-Za-z0-9._ -]", "_", Path(file.filename).name)[:100] or f"bukti.{ext}"
     ev = Evidence(finding_id=f.id, retest_id=retest.id if retest else None, filename=name, stored_name=stored,
-                  content_type=ctype, size=len(data), uploaded_by_id=user.id,
-                  data=data if settings.evidence_in_db else None)
+                  content_type=ctype, size=original_size, uploaded_by_id=user.id,
+                  data=enc_data if settings.evidence_in_db else None)
     db.add(ev)
     db.flush()
     db.refresh(f)
@@ -349,13 +464,13 @@ def download_evidence(evid: int, db: Session = Depends(get_db), user: User = Dep
     ev, _, _ = _load_evidence(db, user, evid)
     path = settings.evidence_dir / ev.stored_name
     if ev.data is not None:
-        content = ev.data
+        content = decrypt_evidence(ev.data)
     elif path.is_file():
-        content = path.read_bytes()
+        content = decrypt_evidence(path.read_bytes())
     else:
         raise HTTPException(404, "Berkas bukti hilang dari penyimpanan")
     return Response(content, media_type=ev.content_type, headers={
-        "Content-Disposition": f'attachment; filename="{ev.filename}"', "X-Content-Type-Options": "nosniff"})
+        "Content-Disposition": f'attachment; filename="{ev.filename}"',         "X-Content-Type-Options": "nosniff"})
 
 
 @router.delete("/evidence/{evid}", status_code=204)

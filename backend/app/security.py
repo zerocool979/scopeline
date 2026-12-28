@@ -3,6 +3,7 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 
 import jwt
+import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from cryptography.fernet import Fernet, InvalidToken
@@ -50,6 +51,28 @@ def is_totp_secret_encrypted(stored: str) -> bool:
 
 
 DUMMY_HASH = hash_password("dummy-password-for-timing")
+
+
+# ---------- Enkripsi evidence at-rest ----------
+_ev_key = base64.urlsafe_b64encode(
+    hashlib.sha256(b"SCOPELINE:EVIDENCE:v1:" + settings.secret_key.encode("utf-8")).digest()
+)
+_ev_cipher = Fernet(_ev_key)
+
+
+def encrypt_evidence(data: bytes) -> bytes:
+    """Enkripsi berkas bukti sebelum disimpan (DB blob atau berkas disk)."""
+    return _ev_cipher.encrypt(data)
+
+
+def decrypt_evidence(token: bytes) -> bytes:
+    """Dekripsi berkas bukti saat diunduh."""
+    return _ev_cipher.decrypt(token)
+
+
+def generate_totp_secret() -> str:
+    """Hasilkan seed TOTP baru (base32) untuk enroll MFA."""
+    return pyotp.random_base32()
 
 
 def create_token(user) -> str:

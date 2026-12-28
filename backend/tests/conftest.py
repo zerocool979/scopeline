@@ -1,6 +1,8 @@
 import os
 import tempfile
 
+import pyotp
+
 _tmp = tempfile.mkdtemp(prefix="scopeline-test-")
 os.environ.update({
     "SECRET_KEY": "x" * 48, "DATA_DIR": _tmp,
@@ -12,9 +14,13 @@ os.environ.update({
 import pytest
 from fastapi.testclient import TestClient
 
+from app.database import SessionLocal
 from app.main import app
+from app.models import User
+from app.security import encrypt_totp_secret
 
 PW = "Password-Uji-12345"
+MFA_SECRET = "JBSWY3DPEHPK3PXP"  # rahasia TOTP tes untuk lead & reviewer
 
 
 @pytest.fixture(scope="session")
@@ -28,6 +34,19 @@ def login(client, username, password=PW, otp=None):
     return r
 
 
+def login_mfa(client, username, password=PW):
+    otp = pyotp.TOTP(MFA_SECRET).now()
+    return login(client, username, password, otp=otp)
+
+
+def _enable_mfa(db, username):
+    user = db.query(User).filter_by(username=username).first()
+    if user and user.role in ("lead", "reviewer"):
+        user.totp_secret = encrypt_totp_secret(MFA_SECRET)
+        user.totp_enabled = True
+        db.commit()
+
+
 @pytest.fixture(scope="session")
 def tokens(client):
     admin = login(client, "admin", "Admin-Password-123").json()["access_token"]
@@ -38,7 +57,13 @@ def tokens(client):
             "username": role, "full_name": role.title(), "password": PW,
             "role": "tester" if role == "tester2" else role})
         assert r.status_code == 201, r.text
-        out[role] = {"Authorization": f"Bearer {login(client, role).json()['access_token']}"}
+        if role in ("lead", "reviewer"):
+            db = SessionLocal()
+            _enable_mfa(db, role)
+            db.close()
+            out[role] = {"Authorization": f"Bearer {login_mfa(client, role).json()['access_token']}"}
+        else:
+            out[role] = {"Authorization": f"Bearer {login(client, role).json()['access_token']}"}
     out["ids"] = {u["username"]: u["id"] for u in client.get("/api/users", headers=h).json()}
     return out
 

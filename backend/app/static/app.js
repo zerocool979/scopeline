@@ -2,6 +2,9 @@
 const SEV = {critical: 'Kritis', high: 'Tinggi', medium: 'Sedang', low: 'Rendah', none: 'Info'};
 const FSTAT = {open: 'Terbuka', fixed: 'Diperbaiki', retest_passed: 'Lulus retest'};
 const ESTAT = {draft: 'Draf', active: 'Aktif', completed: 'Selesai'};
+const TSTATUS = {backlog: 'Backlog', todo: 'Tertunda', in_progress: 'Dikerjakan', review: 'Review', done: 'Selesai', blocked: 'Diblokir', cancelled: 'Dibatalkan'};
+const TICKET_TYPES = {task: 'Task', blocker: 'Blocker', change_request: 'Change Request', evidence_request: 'Evidence Request', infra: 'Infra', client_query: 'Client Query'};
+const TICKET_PRIO = {low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent'};
 const ROLE = {admin: 'Admin', lead: 'Project Manager', tester: 'Engineer-Red Team', reviewer: 'Engineer-Head Offensive Security', writer: 'Engineer-Lead Technical Writer'};
 const CVSS_METRICS = [
   ['AV', 'Attack Vector', {N: 'Network', A: 'Adjacent', L: 'Local', P: 'Physical'}],
@@ -78,23 +81,108 @@ const isStaff = () => state.user.role === 'lead';
 const canManageMembers = () => ['lead', 'reviewer'].includes(state.user.role);
 const canSeeAudit = () => ['admin', 'lead'].includes(state.user.role);
 const canWrite = () => state.user.role === 'tester';
-const field = (label, input) => h('div', {}, h('label', {}, label), input);
+const field = (label, input) => h('div', {class: 'field'}, h('label', {class: 'label'}, label), input);
 const opts = (map, sel) => Object.entries(map).map(([k, v]) => h('option', {value: k, selected: k === sel}, v));
 function logout() { sessionStorage.removeItem('scopeline_token'); state.token = null; state.user = null; location.hash = ''; route(); }
 
 // ---------- layout ----------
+function ico(paths) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of paths) {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  }
+  return svg;
+}
+const ICONS = {
+  dash: ['M3 3h7v9H3z', 'M14 3h7v5h-7z', 'M14 12h7v9h-7z', 'M3 16h7v5H3z'],
+  eng: ['M3 7h18v13H3z', 'M8 7V4h8v3', 'M3 12h18'],
+  tpl: ['M5 3h10l4 4v14H5z', 'M15 3v4h4', 'M9 12h6', 'M9 16h6'],
+  audit: ['M6 3h12v18H6z', 'M9 8h6', 'M9 12h6', 'M9 16h4'],
+  users: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+  acc: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8'],
+  ticket: ['M3 7h18v13H3z', 'M8 7V4h8v3', 'M3 12h18', 'M9 16h6'],
+  bell: ['M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9', 'M10 21h4'],
+};
 function layout(active, ...content) {
-  const link = (href, text, key) => h('a', {href: '#/' + href, class: active === key ? 'on' : ''}, text);
+  const link = (href, text, key, icon) => h('a', {href: '#/' + href, class: 'nav-item' + (active === key ? ' on' : '')},
+    icon ? ico(ICONS[icon]) : null, h('span', {class: 'nav-label'}, text));
+  const group = (title, ...items) => h('div', {class: 'nav-group'},
+    h('div', {class: 'nav-group-title eyebrow'}, title),
+    h('div', {class: 'nav-group-items'}, ...items));
+  const initial = (state.user.full_name || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   return [
-    h('nav', {}, h('span', {class: 'logo'}, 'SCOPE', h('b', {}, 'LINE')),
-      link('', 'Dasbor', 'dash'), link('engagements', 'Engagement', 'eng'),
-      ['lead', 'writer'].includes(state.user.role) && link('templates', 'Templat', 'tpl'), canSeeAudit() && link('audit', 'Log Audit', 'audit'),
-      state.user.role === 'admin' && link('users', 'Pengguna', 'users'),
-      h('span', {class: 'sp'}), h('span', {class: 'who'}, `${state.user.full_name} (${ROLE[state.user.role]})`),
-      link('account', 'Akun', 'acc'), h('a', {href: '#', onclick: e => { e.preventDefault(); logout(); }}, 'Keluar')),
-    h('main', {}, ...content)];
+    h('nav', {class: 'site-header'},
+      h('div', {class: 'brand'},
+        h('span', {class: 'brand-mark'}, ico(['M12 2 2 7l10 5 10-5-10-5z', 'M2 17l10 5 10-5', 'M2 12l10 5 10-5'])),
+        h('span', {class: 'brand-text'}, h('span', {class: 'brand-name'}, 'SCOPE', h('b', {}, 'LINE')),
+          h('span', {class: 'brand-caption'}, 'Offensive Security & Pelaporan'))),
+      h('div', {class: 'workspace-card'},
+        h('span', {class: 'workspace-icon'}, ico(['M12 2 2 7l10 5 10-5-10-5z', 'M2 17l10 5 10-5', 'M2 12l10 5 10-5'])),
+        h('div', {}, h('div', {class: 'workspace-title'}, 'Ruang kerja pentest'),
+          h('div', {class: 'workspace-sub'}, 'SCOPELINE · Manajemen engagement'))),
+      h('div', {class: 'navigation'},
+        group('Utama', link('', 'Dasbor', 'dash', 'dash'), link('engagements', 'Engagement', 'eng', 'eng')),
+        group('Tata kelola',
+          ['lead', 'writer'].includes(state.user.role) && link('templates', 'Templat', 'tpl', 'tpl'),
+          canSeeAudit() && link('audit', 'Log Audit', 'audit', 'audit'),
+          state.user.role === 'admin' && link('users', 'Pengguna', 'users', 'users')),
+        group('Akun', link('account', 'Akun', 'acc', 'acc'),
+          link('tickets', 'Tiket', 'tkt', 'ticket'),
+          link('assignments', 'Penugasan', 'asn', 'ticket'),
+          link('notifications', 'Notifikasi', 'ntf', 'bell'),
+          h('a', {href: '#', class: 'nav-item', onclick: e => { e.preventDefault(); logout(); }},
+            ico(['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'M16 17l5-5-5-5', 'M21 12H9']),
+            h('span', {class: 'nav-label'}, 'Keluar')))),
+      h('div', {class: 'sidebar-footer'},
+        h('span', {class: 'user-avatar'}, initial),
+        h('div', {class: 'user-meta'},
+          h('div', {class: 'user-name'}, state.user.full_name),
+          h('div', {class: 'user-role'}, '@' + state.user.username + ' · ' + ROLE[state.user.role])),
+        h('button', {type: 'button', class: 'theme-toggle', 'data-theme-toggle': true}))),
+    h('div', {class: 'app-shell'},
+      h('header', {class: 'topbar'},
+        h('div', {class: 'topbar-crumb'},
+          h('span', {}, 'SCOPELINE'), h('span', {class: 'sep'}, '/'),
+          h('span', {class: 'crumb-active'}, ({dash: 'Dasbor', eng: 'Engagement', tpl: 'Templat', audit: 'Log Audit', users: 'Pengguna', acc: 'Akun', tkt: 'Tiket', asn: 'Penugasan', ntf: 'Notifikasi'})[active] || 'Dasbor')),
+        h('div', {class: 'topbar-actions'},
+          h('button', {type: 'button', class: 'topbar-bell', 'data-notif-badge': '0', 'aria-label': 'Notifikasi', onclick: toggleNotifications},
+            h('span', {class: 'notif-icon'}, '🔔'), h('span', {class: 'notif-badge', hidden: true}, '0')),
+          h('span', {class: 'who'}, `${state.user.full_name} (${ROLE[state.user.role]})`),
+          h('button', {type: 'button', class: 'theme-toggle topbar-theme', 'data-theme-toggle': true}))),
+      h('main', {id: 'main', class: 'container', tabindex: '-1'}, ...content),
+      h('footer', {class: 'site-footer'}, h('div', {class: 'container'},
+        h('p', {class: 'muted'}, 'SCOPELINE · Manajemen engagement & pelaporan penetration testing'),
+        h('button', {type: 'button', class: 'back-to-top', onclick: () => window.scrollTo({top: 0, behavior: 'smooth'})}, 'Kembali ke atas'))))];
 }
 function mount(nodes) { $app.replaceChildren(...[].concat(nodes)); }
+function toggleNotifications() { location.hash = '#/notifications'; }
+async function refreshNotificationBadge() {
+  if (!state.token) return;
+  try {
+    const r = await api('/notifications/unread-count');
+    document.querySelectorAll('[data-notif-badge]').forEach(btn => {
+      const badge = btn.querySelector('.notif-badge');
+      btn.dataset.notifBadge = String(r.count);
+      btn.classList.toggle('has-badge', r.count > 0);
+      if (badge) {
+        badge.hidden = r.count === 0;
+        badge.textContent = r.count > 99 ? '99+' : String(r.count);
+      }
+    });
+  } catch (_) { /* badge tidak boleh mengganggu navigasi */ }
+}
 
 // ---------- login ----------
 function renderLogin() {
@@ -107,9 +195,9 @@ function renderLogin() {
     state.token = r.access_token; state.user = r.user; sessionStorage.setItem('scopeline_token', r.access_token);
     location.hash = '#/'; route();
   })}, field('Nama pengguna', u), field('Kata sandi', p), field('Kode MFA (bila diaktifkan)', o),
-  h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Masuk')));
+  h('div', {class: 'actions'}, h('button', {class: 'prim', type: 'submit'}, 'Masuk')));
   mount(h('div', {class: 'login'}, h('h1', {}, 'SCOPE', h('b', {}, 'LINE')),
-    h('p', {class: 'muted', style: null}, 'Platform manajemen engagement & pelaporan penetration testing.'), form));
+    h('p', {class: 'muted'}, 'Platform manajemen engagement & pelaporan penetration testing.'), form));
 }
 
 // ---------- dasbor ----------
@@ -178,6 +266,7 @@ async function viewEngagement(id) {
   mount(layout('eng',
     h('div', {class: 'between'}, h('h1', {}, e.name), h('div', {}, h('span', {class: 'badge ' + e.status}, ESTAT[e.status]), ' ',
       !e.in_window && h('span', {class: 'badge warn'}, 'Di luar jendela waktu'))),
+    h('div', {class: 'mission'}, h('span', {class: 'dot'}), `${e.client || '—'} · ${fmtDate(e.start_date)} – ${fmtDate(e.end_date)}`),
     h('div', {class: 'card'}, h('h2', {}, 'Informasi & ruang lingkup'),
       h('div', {class: 'row'}, field('Nama', name), field('Klien', client), field('Mulai', s), field('Selesai', en)),
       field('Ruang lingkup (target yang diizinkan)', scope),
@@ -198,6 +287,14 @@ async function viewEngagement(id) {
         const ids = [...ev.currentTarget.closest('.card').querySelectorAll('input[type=checkbox]')].filter(c => c.checked).map(c => +c.dataset.id);
         await api(`/engagements/${id}/members`, {method: 'PUT', body: {user_ids: ids}}); toast('Anggota disimpan'); reload();
       })}, 'Simpan anggota'))),
+    h('div', {class: 'readiness'}, h('span', {}, `Kesiapan laporan: ${e.readiness_score}%`),
+      h('div', {class: 'bar'}, (() => { const f = h('div', {class: 'fill'}); f.style.width = (e.readiness_score || 0) + '%'; return f; })()),
+      h('span', {}, `${e.readiness_approved} / ${e.readiness_total} temuan disetujui`)),
+    h('div', {class: 'card'}, h('h2', {}, 'Governance & operasional'),
+      h('p', {class: 'muted'}, 'Kelola rapat, action item, change request, antrean review, dan sign-off.'),
+      h('div', {class: 'actions'},
+        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/governance`; }}, 'Rapat & Action Items'),
+        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/reviews`; }}, 'Review & Sign-off'))),
     h('div', {class: 'card'}, h('div', {class: 'between'}, h('h2', {}, `Temuan (${findings.length})`),
       h('div', {class: 'actions'},
         canWrite() && h('button', {disabled: e.status !== 'active', onclick: () => { location.hash = `#/engagements/${id}/findings/new`; }}, '+ Temuan'),
@@ -215,6 +312,151 @@ async function viewEngagement(id) {
           toast(`${r.created} temuan diimpor, ${r.errors.length} gagal`, r.errors.length > 0); reload();
         })}, 'Impor'))),
     reportCard(id, activeTpl), comparisonCard(cmp), notesCard(id, notes, noteTpls)));
+}
+
+// ---------- governance: kickoff, MoM, action item, change request ----------
+async function viewGovernance(eid) {
+  const canStaff = state.user.role === 'lead';
+  const canApprove = ['lead', 'reviewer'].includes(state.user.role);
+  const [e, moms, actions, kickoff, crs] = await Promise.all([
+    api('/engagements/' + eid),
+    api(`/engagements/${eid}/moms`),
+    api(`/engagements/${eid}/action-items`),
+    api(`/engagements/${eid}/kickoff`),
+    api(`/engagements/${eid}/change-requests`),
+  ]);
+  const reload = () => viewGovernance(eid).catch(x => toast(x.message, true));
+  const back = h('button', {class: 'sec', onclick: () => { location.hash = '#/engagements/' + eid; }}, '← Kembali ke engagement');
+
+  const kItem = h('input', {maxlength: '300'}), kDue = h('input', {type: 'date'});
+  const kickoffCard = h('div', {class: 'card'}, h('h2', {}, 'Kickoff checklist'),
+    kickoff.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Item', 'Tenggat', 'Status', ''].map(x => h('th', {}, x)))),
+      h('tbody', {}, kickoff.map(k => h('tr', {}, h('td', {}, k.item), h('td', {class: 'muted'}, fmtDate(k.due_date)),
+        h('td', {}, h('span', {class: 'badge ' + (k.status === 'done' ? 'ok' : 'pending')}, k.status)),
+        h('td', {}, canStaff && h('button', {class: 'sec', onclick: act(async () => {
+          await api(`/engagements/${eid}/kickoff/${k.id}`, {method: 'PATCH', body: {status: k.status === 'done' ? 'todo' : 'done'}});
+          reload();
+        })}, k.status === 'done' ? 'Buka' : 'Selesaikan')))))) : h('p', {class: 'muted'}, 'Belum ada item kickoff.'),
+    canStaff && h('div', {class: 'row'}, field('Item', kItem), field('Tenggat', kDue)),
+    canStaff && h('div', {class: 'actions'}, h('button', {class: 'sec', onclick: act(async () => {
+      await api(`/engagements/${eid}/kickoff`, {method: 'POST', body: {item: kItem.value, due_date: kDue.value || null, status: 'todo'}});
+      toast('Item kickoff dibuat'); reload();
+    })}, 'Tambah item kickoff')));
+
+  const mTitle = h('input', {maxlength: '200', required: true}), mDate = h('input', {type: 'date', required: true});
+  const mAtt = h('textarea', {maxlength: '10000'}), mDec = h('textarea', {maxlength: '10000'});
+  const mAct = h('textarea', {maxlength: '10000', placeholder: 'JSON array: [{"title":"...","assignee_id":3,"priority":"high"}] atau satu item per baris'});
+  const momForm = canStaff && h('form', {class: 'card', onsubmit: act(async (ev) => {
+    ev.preventDefault();
+    await api(`/engagements/${eid}/moms`, {method: 'POST', body: {
+      title: mTitle.value, meeting_date: mDate.value, attendees: mAtt.value, agenda: '',
+      decisions: mDec.value, action_items: mAct.value, attachments: '',
+    }});
+    toast('MoM disimpan; action item dan tiket dibuat otomatis'); reload();
+  })}, h('h2', {}, 'MoM baru'), h('div', {class: 'row'}, field('Judul', mTitle), field('Tanggal', mDate)),
+    field('Peserta', mAtt), field('Keputusan', mDec), field('Action items', mAct),
+    h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Simpan MoM')));
+
+  const momCard = h('div', {class: 'card'}, h('h2', {}, 'Minutes of Meeting'),
+    moms.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Judul', 'Tanggal', 'Status', 'Versi', ''].map(x => h('th', {}, x)))),
+      h('tbody', {}, moms.map(m => h('tr', {}, h('td', {}, m.title), h('td', {class: 'muted'}, fmtDate(m.date)),
+        h('td', {}, h('span', {class: 'badge ' + m.status}, m.status)), h('td', {}, 'v' + m.version),
+        h('td', {}, canStaff && m.status !== 'published' && h('button', {class: 'sec', onclick: act(async () => {
+          await api(`/engagements/${eid}/moms/${m.id}/publish`, {method: 'POST'}); toast('MoM dipublikasikan'); reload();
+        })}, 'Publikasikan')))))) : h('p', {class: 'muted'}, 'Belum ada MoM.'));
+
+  const actionCard = h('div', {class: 'card'}, h('h2', {}, 'Action Items'),
+    actions.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Action item', 'MoM', 'Tiket', 'Assignee', 'Tenggat', 'Prioritas', 'Status', ''].map(x => h('th', {}, x)))),
+      h('tbody', {}, actions.map(a => h('tr', {}, h('td', {}, a.title), h('td', {class: 'muted'}, a.mom_id ? '#' + a.mom_id : '-'),
+        h('td', {}, a.ticket_id ? h('button', {class: 'sec', onclick: () => { location.hash = '#/tickets/' + a.ticket_id; }}, 'Buka tiket') : '-'),
+        h('td', {class: 'muted'}, a.assignee_id || '-'), h('td', {class: 'muted'}, fmtDate(a.due)), h('td', {}, a.priority),
+        h('td', {}, h('span', {class: 'badge ' + a.status}, a.status)),
+        h('td', {}, canStaff && !a.ticket_id && h('button', {class: 'sec', onclick: act(async () => {
+          await api(`/engagements/${eid}/action-items/${a.id}/to-ticket`, {method: 'POST'}); toast('Tiket dibuat'); reload();
+        })}, 'Buat tiket')))))) : h('p', {class: 'muted'}, 'Belum ada action item.'));
+
+  const crTitle = h('input', {maxlength: '200', required: true}), crScope = h('textarea', {maxlength: '20000'});
+  const crRoe = h('textarea', {maxlength: '20000'}), crReason = h('textarea', {maxlength: '10000'});
+  const crForm = canStaff && h('form', {class: 'card', onsubmit: act(async (ev) => {
+    ev.preventDefault();
+    await api(`/engagements/${eid}/change-requests`, {method: 'POST', body: {
+      title: crTitle.value, scope_before: e.scope || '', scope_after: crScope.value,
+      roe_before: e.roe_text || '', roe_after: crRoe.value, reason: crReason.value,
+    }});
+    toast('Change request dibuat'); reload();
+  })}, h('h2', {}, 'Change Request baru'), field('Judul', crTitle), field('Scope baru', crScope), field('RoE baru', crRoe), field('Alasan', crReason),
+    h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Ajukan perubahan')));
+
+  const crRows = crs.map(c => {
+    const actions = canApprove && c.status === 'proposed'
+      ? h('div', {class: 'actions'},
+        h('button', {class: 'sec', onclick: act(async () => {
+          await api(`/engagements/${eid}/change-requests/${c.id}/action`, {method: 'POST', body: {action: 'approve'}});
+          toast('Persetujuan dicatat'); reload();
+        })}, 'Setujui'),
+        h('button', {class: 'warn', onclick: act(async () => {
+          const reason = prompt('Alasan penolakan:');
+          if (!reason) throw new Error('Alasan penolakan wajib diisi');
+          await api(`/engagements/${eid}/change-requests/${c.id}/action`, {method: 'POST', body: {action: 'reject', rejection_reason: reason}});
+          toast('Change request ditolak'); reload();
+        })}, 'Tolak'))
+      : null;
+    return h('tr', {}, h('td', {}, c.title), h('td', {}, h('span', {class: 'badge ' + c.status}, c.status)),
+      h('td', {class: 'muted'}, c.scope_after || '-'), h('td', {}, actions));
+  });
+  const crCard = h('div', {class: 'card'}, h('h2', {}, 'Change Request scope / RoE'),
+    crs.length ? h('table', {},
+      h('thead', {}, h('tr', {}, ['Judul', 'Status', 'Scope baru', ''].map(x => h('th', {}, x)))),
+      h('tbody', {}, crRows)) : h('p', {class: 'muted'}, 'Belum ada change request.'));
+
+  mount(layout('eng', h('div', {class: 'between'}, h('h1', {}, `Governance — ${e.name}`), back),
+    h('p', {class: 'muted'}, 'Alur otomatis: action item dari MoM langsung menjadi tiket. Change request memerlukan approval lead dan reviewer yang berbeda.'),
+    kickoffCard, momForm, momCard, actionCard, crForm, crCard));
+}
+
+// ---------- review queue & sign-off ----------
+async function viewReviews(eid) {
+  const canReview = ['lead', 'reviewer'].includes(state.user.role);
+  const [e, queues, rounds] = await Promise.all([
+    api('/engagements/' + eid),
+    api(`/engagements/${eid}/review-queues`),
+    api(`/engagements/${eid}/review-rounds`),
+  ]);
+  const reload = () => viewReviews(eid).catch(x => toast(x.message, true));
+  const back = h('button', {class: 'sec', onclick: () => { location.hash = '#/engagements/' + eid; }}, '← Kembali ke engagement');
+
+  const queueCard = h('div', {class: 'card'}, h('h2', {}, 'Review Queue / Four-Eyes'),
+    queues.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Entitas', 'Reviewer', 'Status', 'Prioritas', 'Ronde', 'Umur (hari)'].map(x => h('th', {}, x)))),
+      h('tbody', {}, queues.map(q => h('tr', {}, h('td', {}, `${q.entity_type} #${q.entity_id}`), h('td', {class: 'muted'}, q.reviewer_id || '-'),
+        h('td', {}, h('span', {class: 'badge ' + q.status}, q.status)), h('td', {}, q.priority), h('td', {}, q.review_round), h('td', {}, q.age_days))))) : h('p', {class: 'muted'}, 'Antrean review kosong.'));
+
+  const roundCard = h('div', {class: 'card'}, h('h2', {}, 'Review Round & Sign-off'),
+    rounds.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Entitas', 'Ronde', 'Keputusan', 'Feedback', 'Reviewer', 'Signed', ''].map(x => h('th', {}, x)))),
+      h('tbody', {}, rounds.map(r => h('tr', {}, h('td', {}, `${r.entity_type} #${r.entity_id}`), h('td', {}, '#' + r.round_no),
+        h('td', {}, h('span', {class: 'badge ' + r.decision}, r.decision)), h('td', {class: 'muted'}, r.feedback || '-'),
+        h('td', {class: 'muted'}, r.reviewer_id || '-'), h('td', {class: 'muted'}, r.signed_at ? String(r.signed_at).replace('T', ' ').slice(0, 16) : '-'),
+        h('td', {}, canReview && h('button', {class: 'sec', onclick: act(async () => {
+          await api(`/engagements/${eid}/review-rounds/${r.id}/sign-off`, {method: 'POST'});
+          toast('Sign-off review diperbarui'); reload();
+        })}, 'Sign-off')))))) : h('p', {class: 'muted'}, 'Belum ada review round.'));
+
+  const entityType = h('select', {}, opts({finding: 'Finding', ticket: 'Ticket', report_section: 'Report section'}, 'finding'));
+  const entityId = h('input', {type: 'number', min: '1', required: true});
+  const decision = h('select', {}, opts({changes_requested: 'Perlu perubahan', approved: 'Disetujui', blocked: 'Diblokir'}, 'approved'));
+  const feedback = h('textarea', {maxlength: '10000'});
+  const form = canReview && h('form', {class: 'card', onsubmit: act(async (ev) => {
+    ev.preventDefault();
+    await api(`/engagements/${eid}/review-rounds`, {method: 'POST', body: {
+      entity_type: entityType.value, entity_id: +entityId.value, round_no: 1,
+      decision: decision.value, reason_category: '', feedback: feedback.value, suggested_diff: '',
+    }});
+    toast('Review round dibuat'); reload();
+  })}, h('h2', {}, 'Review round baru'), h('div', {class: 'row'}, field('Jenis entitas', entityType), field('ID entitas', entityId), field('Keputusan', decision)),
+    field('Feedback', feedback), h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Buat review round')));
+
+  mount(layout('eng', h('div', {class: 'between'}, h('h1', {}, `Review & Sign-off — ${e.name}`), back),
+    h('p', {class: 'muted'}, 'Sign-off memverifikasi hash konten saat ini; jika konten berubah setelah review round dibuat, buat round baru.'),
+    queueCard, form, roundCard));
 }
 
 // ---------- temuan ----------
@@ -270,12 +512,28 @@ async function viewFinding(fid, eid) {
   const legacyCvss = !!f && f.cvss_version !== '4.0';
   let reassessLegacy = !legacyCvss;
   const cv = cvssEditor(f && !legacyCvss ? f.cvss_vector : null);
+  const preview = h('div', {id: 'report-preview', class: 'report-preview'});
+  const refreshPreview = () => {
+    const vector = !legacyCvss || reassessLegacy ? cv.vector() : (f ? f.cvss_vector : DEFAULT_VECTOR);
+    const scoreEl = cv.root.querySelector('.score');
+    const score = scoreEl ? scoreEl.textContent : (f ? `${f.cvss_score} (${SEV[f.severity] || f.severity})` : '-');
+    preview.replaceChildren(
+      h('div', {class: 'preview-head'}, h('div', {}, h('p', {class: 'eyebrow'}, 'Pratinjau Laporan (DOCX-like)'),
+        h('h2', {class: 'preview-title'}, title.value || 'Judul temuan')),
+        h('span', {class: 'badge ' + (f ? f.review_status : 'draft')}, f ? (REVIEW[f.review_status] || f.review_status) : 'Draf')),
+      h('p', {class: 'muted preview-meta'}, `${e.client || '-'} · ${e.name || '-'} · ${f ? f.code : 'Kode baru'}`),
+      h('div', {class: 'preview-sheet'},
+        h('div', {class: 'preview-block'}, h('b', {}, 'Deskripsi'), h('p', {}, desc.value || '-')),
+        h('div', {class: 'preview-block'}, h('b', {}, 'Dampak'), h('p', {}, imp.value || '-')),
+        h('div', {class: 'preview-block'}, h('b', {}, 'Rekomendasi'), h('p', {}, rec.value || '-')),
+        h('div', {class: 'preview-block'}, h('b', {}, 'CVSS / Status'), h('p', {}, score), h('code', {class: 'preview-code'}, vector))));
+  };
   const legacyBlock = legacyCvss ? h('div', {class: 'card'},
     h('b', {}, 'Penilaian historis CVSS v3.1 — tidak diubah otomatis'),
     h('p', {}, 'Skor: ' + f.cvss_score + ' (' + (SEV[f.severity] || f.severity) + ')'),
     h('code', {}, f.cvss_vector),
     fullEdit && h('button', {class: 'sec', onclick: () => {
-      reassessLegacy = true; cv.root.hidden = false;
+      reassessLegacy = true; cv.root.hidden = false; refreshPreview();
       toast('Isi metrik CVSS v4.0, lalu simpan untuk menambahkan penilaian baru. Skor historis v3.1 akan tetap tersimpan.');
     }}, 'Nilai ulang dengan CVSS v4.0')) : null;
   if (legacyCvss) cv.root.hidden = true;
@@ -285,7 +543,11 @@ async function viewFinding(fid, eid) {
     title.value = t.title; desc.value = t.description; imp.value = t.impact; rec.value = t.recommendation;
     if (t.cvss_version === '4.0') cv.setVector(t.cvss_vector);
     else toast('Template ini memakai CVSS v3.1; vector lama tidak diterapkan ke kalkulator v4.0. Lakukan penilaian ulang.');
+    refreshPreview();
   }}, h('option', {value: ''}, '— pilih templat —'), tpls.map(t => h('option', {value: t.id}, t.title + (t.cvss_version === '4.0' ? '' : ' (CVSS v3.1)'))));
+  [title, desc, imp, rec, due].forEach(el => el.addEventListener('input', refreshPreview));
+  cv.root.addEventListener('change', refreshPreview);
+  refreshPreview();
   const body = () => {
     const b = {title: title.value, description: desc.value, impact: imp.value, recommendation: rec.value};
     if (fullEdit) {
@@ -296,7 +558,8 @@ async function viewFinding(fid, eid) {
   };
   const parts = [h('div', {class: 'between'}, h('h1', {}, f ? `${f.code} — ${f.title}` : 'Temuan baru'), h('button', {class: 'sec', onclick: back}, '← Kembali')),
     !f && fullEdit && h('div', {class: 'card'}, field('Pustaka templat temuan umum', tplSel)),
-    h('div', {class: 'card'}, role === 'writer' && h('p', {class: 'muted'}, 'Sebagai Technical Writer Anda dapat menyunting teks temuan (judul, deskripsi, dampak, rekomendasi). CVSS, tenggat, status, dan bukti dikelola penguji.'),
+    h('div', {class: 'workspace'}, h('div', {class: 'workspace-main card'},
+      role === 'writer' && h('p', {class: 'muted'}, 'Sebagai Technical Writer Anda dapat menyunting teks temuan (judul, deskripsi, dampak, rekomendasi). CVSS, tenggat, status, dan bukti dikelola penguji.'),
       field('Judul', title), field('Deskripsi', desc), field('Dampak', imp), field('Rekomendasi', rec),
       field('Tenggat perbaikan', due),
       f && f.cvss_legacy_vector && h('p', {class: 'muted'}, 'Riwayat ' + f.cvss_legacy_version + ': ' + f.cvss_legacy_score + ' (' + (SEV[f.cvss_legacy_severity] || f.cvss_legacy_severity) + ') — ' + f.cvss_legacy_vector),
@@ -307,7 +570,8 @@ async function viewFinding(fid, eid) {
       })}, 'Simpan'), f && isStaff() && fullEdit && h('button', {class: 'warn', onclick: act(async () => {
         if (!confirm('Hapus temuan ini beserta buktinya?')) return;
         await api('/findings/' + fid, {method: 'DELETE'}); back();
-      })}, 'Hapus')))];
+      })}, 'Hapus'))),
+      h('aside', {class: 'workspace-side'}, h('div', {class: 'card sticky'}, h('div', {class: 'eyebrow'}, 'Workspace temuan'), h('p', {class: 'muted'}, 'Editor kiri, pratinjau kanan. Perubahan teks/CVSS langsung terlihat sebelum simpan.'), preview)))];
   if (f) {
     // --- review ---
     const isAuthor = ['admin', 'lead', 'tester', 'writer'].includes(role), isReviewer = ['admin', 'lead', 'reviewer'].includes(role);
@@ -357,6 +621,38 @@ async function viewFinding(fid, eid) {
           toast('Ronde retest dicatat'); reload();
         })}, 'Catat retest')))));
 
+    // --- remediasi & regresi otomatis ---
+    const [allRem, regs] = await Promise.all([
+      api(`/engagements/${engId}/remediation-tickets`),
+      api(`/engagements/${engId}/regression-checks?finding_id=${fid}`),
+    ]);
+    const rems = allRem.filter(x => x.finding_id === fid);
+    const canEditOps = ['lead', 'tester', 'reviewer'].includes(role);
+    const remRows = rems.map(rt => {
+      const st = h('select', {}, opts({open: 'Open', in_progress: 'In progress', fixed: 'Fixed', verified: 'Verified', rejected: 'Rejected'}, rt.status));
+      return h('tr', {}, h('td', {}, rt.title),
+        h('td', {}, rt.ticket_id ? h('button', {class: 'sec', onclick: () => { location.hash = '#/tickets/' + rt.ticket_id; }}, 'Tiket #' + rt.ticket_id) : h('span', {class: 'muted'}, '-')),
+        h('td', {}, st), h('td', {class: 'muted'}, fmtDate(rt.due_date)),
+        h('td', {}, canEditOps && h('button', {class: 'sec', onclick: act(async () => {
+          await api(`/engagements/${engId}/remediation-tickets/${rt.id}`, {method: 'PATCH', body: {status: st.value}});
+          toast('Status remediasi diperbarui'); reload();
+        })}, 'Simpan')));
+    });
+    const regRows = regs.map(rc => {
+      const st = h('select', {}, opts({pending: 'Pending', passed: 'Lulus', failed: 'Gagal', regression_detected: 'Regresi'}, rc.status));
+      return h('tr', {}, h('td', {}, 'Ronde ' + rc.round_no), h('td', {}, st), h('td', {class: 'muted'}, rc.notes || '-'),
+        h('td', {}, canEditOps && h('button', {class: 'sec', onclick: act(async () => {
+          await api(`/engagements/${engId}/regression-checks/${rc.id}`, {method: 'PATCH', body: {status: st.value}});
+          toast('Regression check diperbarui'); reload();
+        })}, 'Simpan')));
+    });
+    parts.push(h('div', {class: 'card'}, h('h2', {}, 'Remediasi & Regresi'),
+      h('p', {class: 'muted'}, 'Remediation ticket dibuat otomatis saat temuan disetujui; regression check dibuat otomatis saat retest passed.'),
+      rems.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Remediation ticket', 'Tiket', 'Status', 'Tenggat', ''].map(x => h('th', {}, x)))), h('tbody', {}, remRows))
+        : h('p', {class: 'muted'}, 'Belum ada remediation ticket.'),
+      h('h3', {}, 'Regression checks'), regs.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Ronde', 'Status', 'Catatan', ''].map(x => h('th', {}, x)))), h('tbody', {}, regRows))
+        : h('p', {class: 'muted'}, 'Belum ada regression check.')));
+
     // --- bukti (tidak untuk Admin dan Technical Writer) ---
     if (!["writer", "admin"].includes(role)) {
       const file = h('input', {type: 'file', accept: '.png,.jpg,.jpeg,.gif,.pdf,.txt,.log'});
@@ -373,8 +669,79 @@ async function viewFinding(fid, eid) {
     const hist = await api(`/findings/${fid}/history`);
     parts.push(h('div', {class: 'card'}, h('h2', {}, 'Riwayat'), hist.length ? h('table', {}, hist.map(r => h('tr', {},
       h('td', {class: 'muted'}, String(r.created_at).replace('T', ' ').slice(0, 16)), h('td', {}, r.username), h('td', {}, r.action), h('td', {}, r.detail)))) : h('p', {class: 'muted'}, '-')));
+    parts.push(h('div', {id: 'comment-area'}, h('p', {class: 'muted'}, 'Memuat komentar...')));
   }
   mount(layout('eng', ...parts));
+  if (f) renderFindingComments(fid, engId);
+}
+
+// ---------- kolaborasi ----------
+function commentNode(c, depth, onRefresh, eid, entityType, entityId) {
+  const isLead = state.user.role === 'lead', isRev = state.user.role === 'reviewer';
+  const owner = c.author_id === state.user.id;
+  const indent = depth * 22;
+  const row = h('div', {class: 'comment-row' + (c.pinned ? ' pinned' : '') + ' reply-depth-' + Math.min(depth, 5)},
+    h('div', {class: 'comment-head'},
+      h('span', {class: 'comment-author'}, c.author),
+      h('span', {class: 'comment-meta muted'}, String(c.created_at).replace('T', ' ').slice(0, 16) + (c.edited ? ' · disunting' : '') + (c.resolved ? ' · selesai' : ''))),
+    h('div', {class: 'comment-body'}, renderMarkdown(c.body)),
+    h('div', {class: 'comment-actions'},
+      h('button', {class: 'sec', onclick: () => {
+        const box = row.querySelector('.reply-box');
+        box.classList.toggle('hidden');
+      }}, 'Balas'),
+      owner && h('button', {class: 'sec', onclick: act(async () => {
+        const b = prompt('Sunting komentar', c.body); if (b === null) return;
+        await api('/comments/' + c.id, {method: 'PATCH', body: {body: b}}); toast('Komentar disunting'); onRefresh();
+      })}, 'Sunting'),
+      owner && h('button', {class: 'warn', onclick: act(async () => {
+        if (!confirm('Hapus komentar ini?')) return;
+        await api('/comments/' + c.id, {method: 'DELETE'}); toast('Komentar dihapus'); onRefresh();
+      })}, 'Hapus'),
+      (isLead || isRev) && h('button', {class: 'sec', onclick: act(async () => {
+        await api('/comments/' + c.id + '/resolve', {method: 'POST'}); toast(c.resolved ? 'Dibuka kembali' : 'Ditandai selesai'); onRefresh();
+      })}, c.resolved ? 'Buka' : 'Selesaikan'),
+      (isLead || isRev) && h('button', {class: 'sec', onclick: act(async () => {
+        await api('/comments/' + c.id + '/pin', {method: 'POST'}); toast(c.pinned ? 'Lepas sematan' : 'Disematkan'); onRefresh();
+      })}, c.pinned ? 'Lepas sematan' : 'Sematkan')),
+    h('div', {class: 'reply-box hidden'},
+      h('textarea', {class: 'reply-textarea', placeholder: 'Balas komentar...', maxlength: '20000'}),
+      h('div', {class: 'comment-actions'},
+        h('button', {class: 'sec', onclick: act(async () => {
+          const ta = row.querySelector('.reply-textarea');
+          if (!ta.value.trim()) return;
+          await api('/engagements/' + eid + '/comments', {method: 'POST', body: {entity_type: entityType, entity_id: entityId, body: ta.value.trim(), parent_id: c.id}});
+          ta.value = ''; onRefresh();
+        })}, 'Kirim balas'),
+        h('button', {class: 'sec', onclick: () => row.querySelector('.reply-box').classList.add('hidden')}, 'Batal'))));
+  return row;
+}
+
+async function renderFindingComments(fid, engId, entityType = 'finding', mountId = 'comment-area') {
+  const area = document.getElementById(mountId);
+  if (!area) return;
+  const refresh = () => renderFindingComments(fid, engId, entityType, mountId);
+  try {
+    const rows = await api(`/engagements/${engId}/comments?entity_type=${encodeURIComponent(entityType)}&entity_id=${fid}`);
+    const byId = {}, roots = [];
+    for (const c of rows) { byId[c.id] = { ...c, children: [] }; }
+    for (const c of rows) {
+      if (c.parent_id && byId[c.parent_id]) byId[c.parent_id].children.push(byId[c.id]);
+      else roots.push(byId[c.id]);
+    }
+    roots.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    for (const c of roots) c.children.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    const input = h('textarea', {class: 'comment-input', placeholder: 'Tulis komentar... (@nama untuk menyebut orang)', maxlength: '20000'});
+    const postBtn = h('button', {class: 'prim', onclick: act(async () => {
+      if (!input.value.trim()) return;
+      await api('/engagements/' + engId + '/comments', {method: 'POST', body: {entity_type: entityType, entity_id: fid, body: input.value.trim()}});
+      input.value = ''; refresh();
+    })}, 'Kirim');
+    area.replaceChildren(h('div', {class: 'comment-card'}, h('h2', {}, 'Diskusi & Komentar'),
+      h('div', {class: 'comment-input-row'}, input, postBtn),
+      h('div', {class: 'comment-list'}, roots.length ? roots.map(c => commentNode(c, 0, refresh, engId, entityType, fid))
+        : h('p', {class: 'muted'}, 'Belum ada komentar.'))));
+  } catch (_) { area.replaceChildren(h('p', {class: 'muted'}, 'Gagal memuat komentar.')); }
 }
 
 // ---------- templat ----------
@@ -682,15 +1049,150 @@ async function viewAccount() {
   h('div', {class: 'card'}, h('h2', {}, 'Autentikasi multi-faktor'), mfaBox)));
 }
 
-// ---------- router ----------
+
+// ---------- tiket ----------
+
+async function fetchNotifications() {
+  const panel = document.getElementById('notif-panel');
+  if (!panel) return;
+  const rows = await api('/notifications?limit=100');
+  if (!rows.length) {
+    panel.replaceChildren(h('p', {class: 'muted'}, 'Belum ada notifikasi.'));
+    return;
+  }
+  const open = async n => {
+    try {
+      if (!n.read) await api(`/notifications/${n.id}/read`, {method: 'POST'});
+      if (n.link) location.hash = n.link.startsWith('#') ? n.link : '#/' + n.link;
+      else await viewNotifications();
+    } catch (e) { toast(e.message, true); }
+  };
+  panel.replaceChildren(...rows.map(n => h('div', {
+    class: 'notification-item' + (n.read ? ' read' : ''),
+    role: 'button',
+    tabindex: '0',
+    onclick: () => open(n),
+    onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(n); } },
+  }, h('div', {class: 'notification-meta'}, h('span', {}, n.kind), h('span', {}, String(n.created_at).replace('T', ' ').slice(0, 16))),
+    h('div', {class: 'notification-body'}, n.title),
+    n.body && h('div', {class: 'notification-detail'}, n.body))));
+}
+
+async function viewNotifications() {
+  mount(layout('ntf', h('h1', {}, 'Notifikasi'),
+    h('div', {class: 'card'}, h('h2', {}, 'Notifikasi Masuk'),
+      h('div', {class: 'actions'}, h('button', {class: 'sec', onclick: act(async () => {
+        await api('/notifications/read-all', {method: 'POST'});
+        await fetchNotifications();
+        await refreshNotificationBadge();
+        toast('Semua notifikasi ditandai dibaca');
+      })}, 'Tandai semua dibaca')),
+      h('div', {id: 'notif-panel', class: 'notification-list'}, h('p', {class: 'muted'}, 'Memuat...')))));
+  await fetchNotifications();
+  await refreshNotificationBadge();
+}
+
+// ---------- tiket ----------
+async function viewAssignments() {
+  const reload = () => viewAssignments().catch(x => toast(x.message, true));
+  const rows = await api('/assignments?mine_only=true');
+  mount(layout('asn', h('h1', {}, 'Penugasan Saya'),
+    h('div', {class: 'card'}, h('h2', {}, 'Tugas yang Ditugaskan'),
+      rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Objek', 'ID', 'Status', 'Kapasitas', 'Tenggat', 'Aksi'].map(x => h('th', {}, x)))),
+        h('tbody', {}, rows.map(a => h('tr', {class: 'assignment-row', onclick: () => { location.hash = '#/engagements/' + a.engagement_id; }},
+          h('td', {}, a.assignable_type + '#' + a.assignable_id), h('td', {}, h('span', {class: 'badge ' + a.status}, a.status)), h('td', {}, a.capacity_pct + '%'), h('td', {class: 'muted'}, a.due_date || '-'),
+          h('td', {}, h('div', {class: 'actions'},
+            a.status === 'assigned' && h('button', {class: 'sec', onclick: act(async () => { await api(`/assignments/${a.id}`, {method: 'PATCH', body: {status: 'accepted'}}); toast('Diterima'); reload(); })}, 'Terima'),
+            a.status === 'assigned' && h('button', {class: 'sec', onclick: act(async () => { await api(`/assignments/${a.id}`, {method: 'DELETE'}); toast('Ditolak'); reload(); })}, 'Tolak'),
+            a.status === 'in_progress' && h('button', {class: 'sec', onclick: act(async () => { await api(`/assignments/${a.id}`, {method: 'PATCH', body: {status: 'submitted'}}); toast('Diserahkan untuk review'); reload(); })}, 'Serahkan'),
+            a.status === 'submitted' && h('button', {class: 'sec', onclick: act(async () => { await api(`/assignments/${a.id}`, {method: 'PATCH', body: {status: 'completed'}}); toast('Selesai'); reload(); })}, 'Selesaikan'))))))) : h('p', {class: 'muted'}, 'Tidak ada tugas.'))));
+}
+
+async function viewTickets(tid) {
+  if (tid) return viewTicket(tid);
+  const canCreate = ['lead', 'tester', 'reviewer'].includes(state.user.role);
+  const [rows, engs] = await Promise.all([api('/tickets'), canCreate ? api('/engagements') : Promise.resolve([])]);
+  const reload = () => viewTickets().catch(x => toast(x.message, true));
+  const stat = (n, l) => h('div', {class: 'stat'}, h('b', {}, n), h('span', {class: 'muted'}, l));
+  let createForm = null;
+  if (canCreate) {
+    const title = h('input', {required: true, maxlength: '200'}), desc = h('textarea', {maxlength: '20000'});
+    const type = h('select', {}, opts(TICKET_TYPES, 'task')), prio = h('select', {}, opts(TICKET_PRIO, 'medium'));
+    const eng = h('select', {}, engs.map(e => h('option', {value: e.id}, `${e.name} — ${e.client}`)));
+    createForm = h('form', {class: 'card', onsubmit: act(async (ev) => {
+      ev.preventDefault();
+      if (!eng.value) throw new Error('Belum ada engagement yang dapat diakses');
+      await api(`/engagements/${eng.value}/tickets`, {method: 'POST', body: {
+        title: title.value, description: desc.value, type: type.value, priority: prio.value,
+      }});
+      toast('Tiket dibuat'); reload();
+    })}, h('h2', {}, 'Tiket baru'), h('div', {class: 'row'}, field('Engagement', eng), field('Judul', title), field('Tipe', type), field('Prioritas', prio)),
+      field('Deskripsi', desc), h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Buat tiket')));
+  }
+  mount(layout('tkt', h('h1', {}, 'Tiket'), createForm,
+    h('div', {class: 'stats'}, stat(rows.length, 'Tiket'), stat(rows.filter(t => t.status === 'todo').length, 'Tertunda'),
+      stat(rows.filter(t => t.status === 'in_progress').length, 'Sedang Dikerjakan'), stat(rows.filter(t => t.status === 'done').length, 'Selesai')),
+    h('div', {class: 'card'}, h('h2', {}, 'Daftar Tiket'),
+      rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Kode', 'Judul', 'Tipe', 'Prioritas', 'Status', 'Assignee', 'Tenggat'].map(x => h('th', {}, x)))),
+        h('tbody', {}, rows.map(t => h('tr', {class: 'ticket-row', onclick: () => { location.hash = '#/tickets/' + t.id; }},
+          h('td', {}, t.code), h('td', {}, t.title), h('td', {}, TICKET_TYPES[t.type] || t.type), h('td', {}, TICKET_PRIO[t.priority] || t.priority),
+          h('td', {}, h('span', {class: 'badge ' + t.status}, TSTATUS[t.status] || t.status)), h('td', {}, t.assignee || '-'),
+          h('td', {class: 'muted'}, t.due_date || '-'))))) : h('p', {class: 'muted'}, 'Belum ada tiket.'))));
+}
+
+async function viewTicket(tid) {
+  const t = await api('/tickets/' + tid);
+  const eid = t.engagement_id;
+  let sla = null;
+  try { sla = await api(`/engagements/${eid}/sla-policies/tickets/${tid}`); } catch (_) { sla = null; }
+  const lead = state.user.role === 'lead';
+  const reload = () => viewTicket(tid).catch(x => toast(x.message, true));
+  const statusSel = h('select', {}, opts(TSTATUS, t.status));
+  const statusCard = h('div', {class: 'card'}, h('h2', {}, 'Status tiket'),
+    h('div', {class: 'row'}, field('Status', statusSel)),
+    h('div', {class: 'actions'}, h('button', {onclick: act(async () => {
+      await api(`/tickets/${tid}/status`, {method: 'POST', body: {status: statusSel.value}});
+      toast('Status tiket diperbarui'); reload();
+    })}, 'Simpan status'),
+      t.finding_id && h('button', {class: 'sec', onclick: () => { location.hash = '#/findings/' + t.finding_id; }}, 'Buka temuan terkait')));
+  const slaCard = h('div', {class: 'card'}, h('h2', {}, 'SLA'),
+    sla ? h('div', {}, h('p', {}, h('b', {}, 'Respons: '), fmtDate(sla.response_due_at), ' · ', sla.response_breached ? 'BREACH' : 'aman'),
+      h('p', {}, h('b', {}, 'Selesai: '), fmtDate(sla.resolve_due_at), ' · ', sla.resolve_breached ? 'BREACH' : 'aman'),
+      h('p', {class: 'muted'}, `Escalation count: ${sla.escalation_count || 0} · Terakhir: ${sla.escalated_at ? String(sla.escalated_at).replace('T', ' ').slice(0, 16) : '-'}`))
+      : h('p', {class: 'muted'}, 'SLA belum diinisialisasi.'),
+    lead && h('div', {class: 'actions'},
+      !sla && h('button', {class: 'sec', onclick: act(async () => {
+        await api(`/engagements/${eid}/sla-policies/tickets/${tid}/sla`, {method: 'POST'});
+        toast('SLA diinisialisasi'); reload();
+      })}, 'Inisialisasi SLA'),
+      h('button', {class: 'sec', onclick: act(async () => {
+        const r = await api(`/engagements/${eid}/sla-policies/sweep`, {method: 'POST'});
+        toast(`Sweep SLA: ${r.response_breached} respons, ${r.resolve_breached} selesai, ${r.escalated} eskalasi`); reload();
+      })}, 'Periksa breach sekarang')));
+  mount(layout('tkt',
+    h('div', {class: 'between'}, h('h1', {}, `${t.code} — ${t.title}`), h('button', {class: 'sec', onclick: () => { location.hash = '#/tickets'; }}, '← Kembali')),
+    h('div', {class: 'card'}, h('h2', {}, 'Detail tiket'), h('p', {}, h('b', {}, 'Tipe: '), TICKET_TYPES[t.type] || t.type, ' · ', h('b', {}, 'Prioritas: '), TICKET_PRIO[t.priority] || t.priority,
+      ' · ', h('b', {}, 'Assignee: '), t.assignee || '-'), t.description && h('pre', {}, t.description),
+      h('p', {class: 'muted'}, `Engagement #${eid}${t.linked_mom_id ? ' · MoM #' + t.linked_mom_id : ''}${t.finding_id ? ' · Finding #' + t.finding_id : ''}`)),
+    statusCard, slaCard,
+    h('div', {id: 'ticket-comment-area'}, h('p', {class: 'muted'}, 'Memuat komentar...'))));
+  renderFindingComments(tid, eid, 'ticket', 'ticket-comment-area');
+}
+
+// ---------- penugasan ----------
 async function route() {
   if (!state.token) return renderLogin();
   try {
     if (!state.user) state.user = await api('/auth/me');
-    const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+    refreshNotificationBadge();
+    const hash = location.hash.replace(/^#\/?/, '');
+    if (hash === 'main') return;
+    const p = hash.split('/').filter(Boolean);
     if (!p.length) return await viewDashboard();
     if (p[0] === 'engagements' && !p[1]) return await viewEngagements();
     if (p[0] === 'engagements' && p[2] === 'findings' && p[3] === 'new') return await viewFinding(null, +p[1]);
+    if (p[0] === 'engagements' && p[2] === 'governance') return await viewGovernance(+p[1]);
+    if (p[0] === 'engagements' && p[2] === 'reviews') return await viewReviews(+p[1]);
     if (p[0] === 'engagements') return await viewEngagement(+p[1]);
     if (p[0] === 'findings') return await viewFinding(+p[1]);
     if (p[0] === 'templates' && (isStaff() || canManageReportTemplates())) return await viewTemplates();
@@ -698,6 +1200,9 @@ async function route() {
     if (p[0] === 'audit' && canSeeAudit()) return await viewAudit();
     if (p[0] === 'users' && state.user.role === 'admin') return await viewUsers();
     if (p[0] === 'account') return await viewAccount();
+    if (p[0] === 'tickets') return await viewTickets(p[1] ? +p[1] : null);
+    if (p[0] === 'assignments') return await viewAssignments();
+    if (p[0] === 'notifications') return await viewNotifications();
     location.hash = '#/';
   } catch (err) {
     if (state.token) { toast(err.message, true); if (!state.user) logout(); }

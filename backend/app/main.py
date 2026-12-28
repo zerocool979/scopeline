@@ -12,7 +12,53 @@ from .config import settings
 from .database import SessionLocal
 from .migrate import run_migrations
 from .models import AuditLog, ReportTemplate, User, utcnow
-from .routers import auth, engagements, findings, notes, reports, templates, users
+from .routers import auth, collab, engagements, findings, notes, reports, templates, users
+from .routers import (
+    action_items,
+    assets,
+    approval_delegation,
+    auto_bot_notification,
+    board_columns,
+    bulk_actions,
+    change_requests,
+    chat,
+    client_portal,
+    commercial,
+    direct_message,
+    executive_summary,
+    evidence_vaults,
+    finding_duplicates,
+    finding_relations,
+    fix_verification,
+    kickoff,
+    meeting_schedules,
+    milestones,
+    mom_templates,
+    notifications,
+    programs,
+    rag_health,
+    regression_checks,
+    remediation_tickets,
+    report_sections,
+    review_checklist,
+    review_queue,
+    review_suggestion,
+    retest_rounds,
+    roe_rules,
+    sla_policy,
+    severity_overrides,
+    skills,
+    stakeholders,
+    substitution,
+    ticket_template,
+    ticket_workflow,
+    workload,
+    worklog,
+)
+from .routers.automation import router as automation_router
+from .routers.commercial import router as commercial_router
+from .routers.security_compliance import router as security_compliance_router
+from .routers.platform import router as platform_router
 from .security import hash_password
 
 log = logging.getLogger("scopeline")
@@ -99,8 +145,26 @@ async def security_headers(request: Request, call_next):
     return response
 
 
-for r in (auth, users, engagements, findings, notes, templates, reports):
+for r in (
+    auth, users, engagements, findings, notes, templates, reports, collab,
+    kickoff, action_items, chat, report_sections, change_requests, assets, roe_rules, stakeholders,
+    mom_templates, meeting_schedules, programs, milestones, board_columns, rag_health, executive_summary,
+    sla_policy, ticket_template, ticket_workflow, worklog, bulk_actions,
+    approval_delegation, skills, substitution, workload,
+    auto_bot_notification, direct_message, review_checklist, review_queue, review_suggestion,
+    notifications,
+    severity_overrides, finding_duplicates, finding_relations, evidence_vaults,
+    fix_verification, remediation_tickets, regression_checks,
+    client_portal,
+    retest_rounds,
+):
     app.include_router(r.router)
+
+
+app.include_router(automation_router)
+app.include_router(commercial_router)
+app.include_router(security_compliance_router)
+app.include_router(platform_router)
 
 
 @app.get("/api/health")

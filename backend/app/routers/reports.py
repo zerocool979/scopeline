@@ -111,6 +111,16 @@ def report_approvals(eid: int, kind: str, db: Session = Depends(get_db),
     }
 
 
+@router.get("/reports/{engagement_id}/download")
+def download_report(engagement_id: int, format: str = Query("docx", pattern="^(docx|pdf)$"),
+                    kind: str = Query("pretest", pattern="^(pretest|retest)$"),
+                    include_unapproved: bool = False,
+                    db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Unduh laporan engagement (DOCX/PDF). Alias corporate SaaS untuk /engagements/{eid}/report."""
+    return export_report(engagement_id, format=format, kind=kind,
+                         include_unapproved=include_unapproved, db=db, user=user)
+
+
 @router.get("/engagements/{eid}/report")
 def export_report(eid: int, format: str = Query("docx", pattern="^(docx|pdf)$"),
                   kind: str = Query("pretest", pattern="^(pretest|retest)$"), include_unapproved: bool = False,

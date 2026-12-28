@@ -1,12 +1,37 @@
 'use strict';
 // Uji end-to-end: halaman + app.js asli dijalankan di jsdom terhadap server sungguhan.
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const {JSDOM} = require('jsdom');
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8099';
 const PW = 'Password-Uji-12345';
+const SEEDS = {};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function b32decode(s) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, value = 0;
+  const out = [];
+  for (const c of s.toUpperCase().replace(/=+$/, '')) {
+    const i = alphabet.indexOf(c);
+    if (i < 0) continue;
+    value = (value << 5) | i;
+    bits += 5;
+    if (bits >= 8) { out.push((value >>> (bits - 8)) & 0xff); bits -= 8; }
+  }
+  return Buffer.from(out);
+}
+function totp(secret) {
+  const counter = Math.floor(Date.now() / 1000 / 30);
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64BE(BigInt(counter));
+  const hmac = crypto.createHmac('sha1', b32decode(secret)).update(buf).digest();
+  const off = hmac[hmac.length - 1] & 0x0f;
+  const code = (hmac.readUInt32BE(off) & 0x7fffffff) % 1000000;
+  return String(code).padStart(6, '0');
+}
 
 async function waitFor(fn, what, timeout = 10000) {
   const t0 = Date.now(); let last;
@@ -54,9 +79,12 @@ class Session {
     el.dispatchEvent(new this.win.Event('change', {bubbles: true}));
   }
   go(hash) { this.win.location.hash = hash; }
-  async login(username, password = PW) {
+  async login(username, password = PW, otp) {
     await waitFor(() => this.q('#u'), 'form login');
     this.set(this.q('#u'), username); this.set(this.q('#p'), password);
+    const secret = SEEDS[username] && SEEDS[username].totp_secret;
+    if (otp === undefined && secret) otp = totp(secret);
+    if (otp) this.set(this.q('#o'), otp);
     await this.click('Masuk');
     await waitFor(() => this.q('nav'), 'navigasi setelah login');
   }
@@ -86,7 +114,7 @@ async function step(name, fn) {
   await step('seed: admin membuat pengguna semua peran', async () => {
     const admin = (await api('/auth/login', {method: 'POST', body: {username: 'admin', password: 'Admin-Password-123'}})).access_token;
     for (const [u, role] of [['lead', 'lead'], ['tester', 'tester'], ['reviewer', 'reviewer'], ['writer', 'writer']]) {
-      await api('/users', {method: 'POST', token: admin, body: {username: u, full_name: u[0].toUpperCase() + u.slice(1), password: PW, role}});
+      SEEDS[u] = await api('/users', {method: 'POST', token: admin, body: {username: u, full_name: u[0].toUpperCase() + u.slice(1), password: PW, role}});
     }
     ctx.admin = admin;
   });
@@ -270,6 +298,33 @@ async function step(name, fn) {
     assert.ok(lead.button('Simpan anggota'));
     lead.go('#/templates'); await lead.see('Templat catatan pentester (.md)');
     assert.ok(lead.has('Pustaka templat temuan') && !lead.has('Templat laporan — Pretest'));
+  });
+
+  await step('Modul terhubung: governance, review/sign-off, tiket, penugasan, notifikasi, komentar', async () => {
+    const lead = ctx.lead;
+    lead.go(ctx.engHash + '/governance'); await lead.see('Governance —');
+    await lead.see('Minutes of Meeting'); await lead.see('Action Items'); await lead.see('Change Request scope / RoE');
+    lead.go(ctx.engHash + '/reviews'); await lead.see('Review & Sign-off —'); await lead.see('Review Queue / Four-Eyes');
+    lead.go('#/tickets'); await lead.see('Tiket baru');
+    lead.go('#/assignments'); await lead.see('Penugasan Saya');
+    lead.go('#/notifications'); await lead.see('Notifikasi Masuk');
+    const r = ctx.reviewer; r.go(ctx.findingHash); await r.see('Diskusi & Komentar'); await r.see('Remediasi & Regresi');
+  });
+
+  await step('UI otomasi: MoM membuat action item + tiket, lalu detail tiket & SLA', async () => {
+    const lead = ctx.lead;
+    lead.go(ctx.engHash + '/governance'); await lead.see('MoM baru');
+    const form = lead.card('MoM baru');
+    lead.set(lead.label('Judul', form), 'MoM UI otomatis');
+    lead.set(lead.label('Tanggal', form), '2026-02-02');
+    lead.set(lead.label('Action items', form), 'Tindak lanjut dari UI');
+    await lead.click('Simpan MoM', form);
+    await lead.seeToast('action item dan tiket dibuat otomatis');
+    await lead.see('Tindak lanjut dari UI');
+    lead.go('#/tickets'); await lead.see('Daftar Tiket');
+    await waitFor(() => lead.find('td', 'Tindak lanjut dari UI'), 'baris tiket otomatis');
+    lead.find('td', 'Tindak lanjut dari UI').closest('tr').click();
+    await lead.see('Detail tiket'); await lead.see('SLA'); await lead.see('Diskusi & Komentar');
   });
 
   console.log(`\n${passed} langkah lulus`);

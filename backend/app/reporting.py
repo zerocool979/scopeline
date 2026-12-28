@@ -12,6 +12,7 @@ from docx import Document
 from docx.shared import Inches, Pt
 
 from .cvss import nomenclature
+from .security import decrypt_evidence
 
 log = logging.getLogger("scopeline.report")
 SEV_LABEL = {"critical": "Kritis", "high": "Tinggi", "medium": "Sedang", "low": "Rendah", "none": "Informasional"}
@@ -150,6 +151,11 @@ def _evidence_block(doc, items, evidence_dir: Path, title: str = "Bukti"):
         path = evidence_dir / ev.get("stored_name", "")
         if blob is None and ev.get("stored_name") and path.is_file():
             blob = path.read_bytes()
+        if blob is not None:
+            try:
+                blob = decrypt_evidence(blob)
+            except Exception as exc:  # data tidak terenkripsi (legacy) atau rusak: gunakan apa adanya
+                log.warning("Tidak dapat mendekripsi bukti %s: %s", ev.get("filename"), exc)
         if ev["content_type"] in ("image/png", "image/jpeg", "image/gif") and blob is not None:
             try:
                 doc.add_picture(io.BytesIO(blob), width=Inches(5.5))

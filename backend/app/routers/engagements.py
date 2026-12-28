@@ -1,6 +1,6 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from .. import audit
@@ -21,6 +21,10 @@ router = APIRouter(prefix="/api/engagements", tags=["engagements"])
 
 def eng_out(e: Engagement) -> dict:
     today = date.today()
+    findings = list(e.findings)
+    total = len(findings)
+    approved = sum(1 for f in findings if f.review_status == "approved")
+    score = round((approved / total) * 100) if total else 0
     return {
         "id": e.id, "name": e.name, "client": e.client, "scope": e.scope,
         "start_date": e.start_date, "end_date": e.end_date, "roe_text": e.roe_text,
@@ -39,13 +43,30 @@ def eng_out(e: Engagement) -> dict:
         }, "status": e.status,
         "in_window": e.start_date <= today <= e.end_date,
         "members": [{"id": m.id, "username": m.username, "full_name": m.full_name} for m in e.members],
-        "finding_count": len(e.findings),
+        "finding_count": total,
+        "readiness_score": score,
+        "readiness_approved": approved,
+        "readiness_total": total,
     }
 
 
 @router.get("")
-def list_engagements(db: Session = Depends(get_db), user: User = Depends(current_user)):
-    return [eng_out(e) for e in accessible_engagements(db, user)]
+def list_engagements(db: Session = Depends(get_db), user: User = Depends(current_user),
+                     search: str | None = Query(None, min_length=1, max_length=200),
+                     status: str | None = Query(None),
+                     sort_by: str = Query("id", pattern="^(id|name|client|status|created_at)$"),
+                     sort_dir: str = Query("desc", pattern="^(asc|desc)$"),
+                     limit: int = Query(100, ge=1, le=1000),
+                     offset: int = Query(0, ge=0)):
+    rows = accessible_engagements(db, user)
+    if search:
+        needle = search.lower()
+        rows = [e for e in rows if needle in e.name.lower() or needle in e.client.lower()]
+    if status:
+        rows = [e for e in rows if e.status == status]
+    reverse = sort_dir == "desc"
+    rows.sort(key=lambda e: getattr(e, sort_by), reverse=reverse)
+    return [eng_out(e) for e in rows[offset:offset + limit]]
 
 
 @router.post("", status_code=201)

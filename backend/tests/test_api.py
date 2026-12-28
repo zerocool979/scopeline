@@ -50,31 +50,39 @@ def test_password_policy_and_rbac_users(client, tokens):
 def test_password_change_invalidates_token(client, tokens):
     h = tokens["admin"]
     client.post("/api/users", headers=h, json={"username": "pwchg", "full_name": "P", "password": PW, "role": "reviewer"})
-    tok = {"Authorization": f"Bearer {login(client, 'pwchg').json()['access_token']}"}
+    from app.database import SessionLocal
+    from app.models import User
+    from app.security import decrypt_totp_secret
+    with SessionLocal() as db:
+        secret = decrypt_totp_secret(
+            db.query(User).filter_by(username="pwchg").one().totp_secret)
+    tok = {"Authorization": f"Bearer {login(client, 'pwchg', otp=pyotp.TOTP(secret).now()).json()['access_token']}"}
     assert client.post("/api/auth/change-password", headers=tok, json={
         "current_password": "salah-salah-salah", "new_password": PW + "x"}).status_code == 400
     assert client.post("/api/auth/change-password", headers=tok, json={
         "current_password": PW, "new_password": PW + "x"}).status_code == 200
     assert client.get("/api/auth/me", headers=tok).status_code == 401
-    assert login(client, "pwchg", PW + "x").status_code == 200
+    assert login(client, "pwchg", PW + "x", otp=pyotp.TOTP(secret).now()).status_code == 200
 
 
 def test_mfa_flow(client, tokens):
     h = tokens["admin"]
     client.post("/api/users", headers=h, json={"username": "mfauser", "full_name": "M", "password": PW, "role": "lead"})
-    tok = {"Authorization": f"Bearer {login(client, 'mfauser').json()['access_token']}"}
-    secret = client.post("/api/auth/mfa/setup", headers=tok).json()["secret"]
+    # MFA otomatis aktif untuk lead: login tanpa OTP ditolak (403)
+    assert login(client, "mfauser").status_code == 403
     from app.database import SessionLocal
     from app.models import User
+    from app.security import decrypt_totp_secret
     with SessionLocal() as db:
-        stored_seed = db.query(User).filter(User.username == "mfauser").one().totp_secret
-    assert stored_seed.startswith("fernet:v1:")
-    assert secret not in stored_seed
-    assert client.post("/api/auth/mfa/enable", headers=tok, json={"code": "000000"}).status_code == 400
-    assert client.post("/api/auth/mfa/enable", headers=tok, json={"code": pyotp.TOTP(secret).now()}).status_code == 200
-    assert login(client, "mfauser").status_code == 401  # tanpa OTP
+        secret = decrypt_totp_secret(
+            db.query(User).filter_by(username="mfauser").one().totp_secret)
+    tok = {"Authorization": f"Bearer {login(client, 'mfauser', otp=pyotp.TOTP(secret).now()).json()['access_token']}"}
+    # MFA sudah aktif (auto-enable): setup menolak duplikat
+    assert client.post("/api/auth/mfa/setup", headers=tok).status_code == 409
+    assert login(client, "mfauser").status_code == 403  # tanpa OTP, MFA wajib untuk lead
     assert login(client, "mfauser", otp=pyotp.TOTP(secret).now()).status_code == 200
-    assert client.post("/api/auth/mfa/disable", headers=tok, json={"password": PW}).status_code == 200
+    # Lead tidak dapat menonaktifkan MFA
+    assert client.post("/api/auth/mfa/disable", headers=tok, json={"password": PW}).status_code == 403
 
 
 def test_roe_gating(client, tokens):
