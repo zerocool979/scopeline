@@ -19,6 +19,8 @@ from ..models import (
 from ..schemas import (
     MoMTemplateIn,
     MoMTemplateOut,
+    MoMTemplateRenderIn,
+    MoMTemplateRenderOut,
     MoMTemplateUpdate,
 )
 
@@ -75,6 +77,29 @@ def get_mom_template(eid: int, tid: int, db: Session = Depends(get_db), user: Us
     if not t or (t.engagement_id not in (eid, None)):
         raise HTTPException(404, "Templat MoM tidak ditemukan")
     return MoMTemplateOut.model_validate(t)
+
+
+@router.post("/{tid}/render", response_model=MoMTemplateRenderOut)
+def render_mom_template(
+    eid: int,
+    tid: int,
+    data: MoMTemplateRenderIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    load_engagement(db, user, eid)
+    t = db.get(MoMTemplate, tid)
+    if not t or (t.engagement_id not in (eid, None)):
+        raise HTTPException(404, "Templat MoM tidak ditemukan")
+    rendered = t.content
+    for key, value in {
+        "engagement": data.engagement,
+        "attendees": data.attendees,
+        "decisions": data.decisions,
+    }.items():
+        rendered = rendered.replace("{{" + key + "}}", value)
+        rendered = rendered.replace("{{ " + key + " }}", value)
+    return MoMTemplateRenderOut(template_id=t.id, version=t.version, content=rendered)
 
 
 @router.patch("/{tid}", response_model=MoMTemplateOut)

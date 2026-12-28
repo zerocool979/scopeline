@@ -686,6 +686,18 @@ class MoMTemplateOut(BaseModel):
     updated_at: datetime
 
 
+class MoMTemplateRenderIn(BaseModel):
+    engagement: str = Field(default="", max_length=200)
+    attendees: str = Field(default="", max_length=10000)
+    decisions: str = Field(default="", max_length=10000)
+
+
+class MoMTemplateRenderOut(BaseModel):
+    template_id: int
+    version: int
+    content: str
+
+
 class MeetingScheduleIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     meeting_type: str = Field(min_length=1, max_length=32)

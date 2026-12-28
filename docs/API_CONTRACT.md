@@ -26,6 +26,7 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | POST | `/api/auth/mfa/enable` | `auth.mfa_enable` | auth | - |
 | POST | `/api/auth/mfa/setup` | `auth.mfa_setup` | auth | - |
 | GET | `/api/automation` | `automation.list_automations` | automation | - |
+| POST | `/api/automation/meeting-sweep` | `automation.run_meeting_sweep` | automation | dict |
 | POST | `/api/automation/sla-sweep` | `automation.run_global_sla_sweep` | automation | dict |
 | POST | `/api/automation/webhook` | `automation.register_webhook` | automation | - |
 | GET | `/api/availability` | `availability.list_availability` | availability | list |
@@ -79,6 +80,7 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | POST | `/api/engagements/{eid}/change-requests` | `change_requests.create_change_request` | change_requests | ChangeRequestOut |
 | PATCH | `/api/engagements/{eid}/change-requests/{cid}` | `change_requests.update_change_request` | change_requests | ChangeRequestOut |
 | POST | `/api/engagements/{eid}/change-requests/{cid}/action` | `change_requests.change_request_action` | change_requests | ChangeRequestOut |
+| GET | `/api/engagements/{eid}/change-requests/{cid}/diff` | `change_requests.change_request_diff` | change_requests | - |
 | GET | `/api/engagements/{eid}/chat/channels` | `chat.list_channels` | chat | list |
 | POST | `/api/engagements/{eid}/chat/channels` | `chat.create_channel` | chat | ChannelOut |
 | GET | `/api/engagements/{eid}/chat/channels/{cid}/messages` | `chat.list_messages` | chat | list |
@@ -136,6 +138,7 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | DELETE | `/api/engagements/{eid}/mom-templates/{tid}` | `mom_templates.delete_mom_template` | mom_templates | - |
 | GET | `/api/engagements/{eid}/mom-templates/{tid}` | `mom_templates.get_mom_template` | mom_templates | MoMTemplateOut |
 | PATCH | `/api/engagements/{eid}/mom-templates/{tid}` | `mom_templates.update_mom_template` | mom_templates | MoMTemplateOut |
+| POST | `/api/engagements/{eid}/mom-templates/{tid}/render` | `mom_templates.render_mom_template` | mom_templates | MoMTemplateRenderOut |
 | GET | `/api/engagements/{eid}/moms` | `action_items.list_moms` | action_items, decision_log, review | list |
 | POST | `/api/engagements/{eid}/moms` | `action_items.create_mom` | action_items, decision_log, review | MoMOut |
 | GET | `/api/engagements/{eid}/moms/{mid}` | `action_items.get_mom` | action_items, decision_log, review | MoMOut |

@@ -15,7 +15,7 @@ from ..deps import (
     load_engagement,
     require_roles,
 )
-from ..models import Engagement, User, engagement_members, utcnow
+from ..models import Engagement, KickoffItem, User, engagement_members, utcnow
 from ..notes_service import ensure_personal_note, ensure_team_note
 from ..schemas import EngagementIn, EngagementStatusIn, EngagementUpdate, MembersIn
 
@@ -197,6 +197,13 @@ def set_status(eid: int, data: EngagementStatusIn, db: Session = Depends(get_db)
         raise HTTPException(409, f"Transisi {e.status} -> {data.status} tidak diizinkan")
     if data.status == "active" and not e.roe_approved:
         raise HTTPException(409, "Pengujian hanya dapat dimulai setelah RoE disetujui")
+    if data.status == "active":
+        pending_kickoff = db.query(KickoffItem).filter(
+            KickoffItem.engagement_id == e.id,
+            KickoffItem.status.notin_(("done", "n_a")),
+        ).count()
+        if pending_kickoff:
+            raise HTTPException(409, "Kickoff checklist masih memiliki item yang belum selesai")
     audit.log(db, user, "engagement_status", "engagement", e.id, f"{e.status}->{data.status}")
     e.status = data.status
     db.commit()

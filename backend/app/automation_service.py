@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -21,8 +21,10 @@ from .models import (
     ACTION_ITEM_STATUS,
     TICKET_PRIORITY,
     ActionItem,
+    Engagement,
     Finding,
     MoM,
+    MeetingSchedule,
     NotificationEscalation,
     RegressionCheck,
     RemediationTicket,
@@ -33,7 +35,7 @@ from .models import (
     User,
     utcnow,
 )
-from .notifications import notify
+from .notifications import engagement_recipients, notify, notify_many
 
 _LINE_PREFIX = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
 
@@ -410,3 +412,77 @@ def review_entity_hash(entity_type: str, entity) -> str:
         data = {"type": entity_type, "id": getattr(entity, "id", None)}
     payload = json.dumps(data, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def run_due_meetings(db: Session, engagement_ids: list[int] | None = None, actor: User | None = None) -> dict:
+    """Buat MoM draft otomatis untuk jadwal rapat yang sudah jatuh tempo."""
+    today = date.today()
+    if engagement_ids is not None and not engagement_ids:
+        return {"checked": 0, "created": 0}
+    query = db.query(MeetingSchedule).filter(
+        MeetingSchedule.is_active.is_(True),
+        MeetingSchedule.next_meeting_date.is_not(None),
+        MeetingSchedule.next_meeting_date <= today,
+    )
+    if engagement_ids is not None:
+        query = query.filter(MeetingSchedule.engagement_id.in_(engagement_ids))
+    schedules = query.all()
+    created = 0
+    for schedule in schedules:
+        engagement = db.get(Engagement, schedule.engagement_id)
+        tickets = (
+            db.query(Ticket)
+            .filter(Ticket.engagement_id == schedule.engagement_id, Ticket.status.notin_(("done", "cancelled")))
+            .order_by(Ticket.id.desc())
+            .limit(10)
+            .all()
+        )
+        findings = (
+            db.query(Finding)
+            .filter(
+                Finding.engagement_id == schedule.engagement_id,
+                Finding.status == "open",
+                Finding.severity.in_(("critical", "high")),
+            )
+            .order_by(Finding.cvss_score.desc())
+            .limit(10)
+            .all()
+        )
+        agenda_lines = [f"Agenda otomatis untuk {schedule.meeting_type}:"]
+        if tickets:
+            agenda_lines.append("Open ticket: " + "; ".join(f"T-{t.number:03d} {t.title}" for t in tickets))
+        if findings:
+            agenda_lines.append(
+                "Temuan kritis/tinggi terbuka: " + "; ".join(f"F-{f.number:03d} {f.title}" for f in findings)
+            )
+        if len(agenda_lines) == 1:
+            agenda_lines.append("Tidak ada open ticket atau temuan kritis terbuka.")
+        agenda = "\n".join(agenda_lines)
+        mom = MoM(
+            engagement_id=schedule.engagement_id,
+            title=schedule.title[:200],
+            date=today,
+            attendees="",
+            agenda=agenda,
+            decisions="",
+            action_items="",
+            attachments="",
+            status="draft",
+            created_by_id=actor.id if actor else schedule.created_by_id,
+        )
+        db.add(mom)
+        db.flush()
+        days = 1 if schedule.meeting_type == "daily_standup" else 7
+        schedule.next_meeting_date = (schedule.next_meeting_date or today) + timedelta(days=days)
+        audit.log(db, actor, "meeting_schedule_run", "meeting_schedule", schedule.id,
+                  f"mom:{mom.id}; next:{schedule.next_meeting_date}")
+        if engagement:
+            notify_many(
+                db, engagement_recipients(engagement), "mom", f"MoM otomatis: {schedule.title}",
+                agenda[:300], "mom", mom.id, f"#/engagements/{engagement.id}/governance",
+                actor.id if actor else None,
+            )
+        created += 1
+    if created:
+        db.commit()
+    return {"checked": len(schedules), "created": created}

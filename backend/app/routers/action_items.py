@@ -267,6 +267,8 @@ def update_decision(
     if not d or d.engagement_id != eid:
         raise HTTPException(404, "Keputusan tidak ditemukan")
     changes = data.model_dump(exclude_unset=True)
+    if d.status in ("accepted", "rejected", "superseded"):
+        raise HTTPException(409, "Keputusan yang sudah final bersifat immutable; gunakan supersede")
     for field, value in changes.items():
         if value is not None:
             setattr(d, field, value)
@@ -502,6 +504,10 @@ def sign_mom(
     role = data.approver_role.lower()
     if role not in ("pm", "client"):
         raise HTTPException(400, "approver_role harus 'pm' atau 'client'")
+    if role == "pm" and user.role != "lead":
+        raise HTTPException(403, "Hanya Project Manager yang dapat menandatangani sebagai PM")
+    if role == "client" and user.role != "reviewer":
+        raise HTTPException(403, "Hanya reviewer yang dapat menandatangani sebagai client approver")
     from datetime import UTC, datetime
     now = datetime.now(UTC).replace(tzinfo=None)
     if role == "pm":

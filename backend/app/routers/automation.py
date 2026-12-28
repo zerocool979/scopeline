@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from ..automation_service import sla_sweep
+from ..automation_service import run_due_meetings, sla_sweep
 from ..database import get_db
 from ..deps import (
     STAFF,
@@ -27,6 +27,16 @@ def run_global_sla_sweep(
     """Jalankan sweep SLA untuk seluruh engagement yang dapat diakses operator."""
     ids = [e.id for e in accessible_engagements(db, user)]
     return sla_sweep(db, ids, actor=user)
+
+
+@router.post("/meeting-sweep", response_model=dict)
+def run_meeting_sweep(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("lead", "admin")),
+):
+    """Buat MoM draft dari jadwal rapat yang sudah jatuh tempo."""
+    ids = [e.id for e in accessible_engagements(db, user)]
+    return run_due_meetings(db, ids, actor=user)
 
 
 @router.get("")
