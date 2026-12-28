@@ -353,6 +353,8 @@ async function step(name, fn) {
     const lead = ctx.lead;
     lead.go(ctx.engHash + '/workload-calendar'); await lead.see('Kalender Beban —');
     await lead.see('Beban penguji');
+    lead.go(ctx.engHash + '/report-links'); await lead.see('Tautan Laporan Klien —');
+    await lead.see('Buat tautan unduh klien');
   });
 
   console.log(`\n${passed} langkah lulus`);

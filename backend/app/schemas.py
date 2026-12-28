@@ -382,6 +382,44 @@ class ReportSectionOut(BaseModel):
     updated_at: datetime
 
 
+class ReportLinkIn(BaseModel):
+    report_kind: Literal["pretest", "retest"] = "pretest"
+    expires_at: datetime | None = None
+    expires_in_hours: int | None = Field(default=None, ge=1, le=8760)
+    max_downloads: int = Field(default=1, ge=1, le=1000)
+    access_code: str | None = Field(default=None, min_length=6, max_length=128)
+
+    @model_validator(mode="after")
+    def _require_expiry(self):
+        if self.expires_at is None and self.expires_in_hours is None:
+            raise ValueError("expires_at atau expires_in_hours wajib diisi")
+        return self
+
+
+class ReportLinkOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    engagement_id: int
+    report_kind: str
+    token: str
+    expires_at: datetime
+    max_downloads: int
+    download_count: int
+    revoked_at: datetime | None
+    last_downloaded_at: datetime | None
+    created_by_id: int | None
+    created_at: datetime
+    share_url: str | None = None
+
+
+class ReportLinkCreatedOut(ReportLinkOut):
+    access_code: str
+
+
+class ReportLinkDownloadIn(BaseModel):
+    access_code: str = Field(min_length=1, max_length=128)
+
+
 class ChannelIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     type: str = Field(default="general", max_length=16)

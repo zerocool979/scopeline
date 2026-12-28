@@ -215,7 +215,7 @@ Security test: authz per role/field, rate limit, CSRF, SSRF guard webhook/import
 - Tahap 1 — Sinkronisasi PM–AP: ✅ (ERD, kamus data, dan kontrak API aktif di `docs/ERD.md`, `docs/DATA_DICTIONARY.md`, `docs/API_CONTRACT.md`; generator `backend/scripts/export_contract_docs.py`; test sinkronisasi `backend/tests/test_docs_contract.py`; backend `95 passed, 1 skipped`).
 - Tahap 2 — Usulan Fitur 1 (Registri Aset Scope & Validasi Target Finding): ✅ (migrasi `0019_scope_assets.py`, router `/scope-assets`, validasi target finding, UI registri + selector target, test `test_scope_assets.py`, deliverable PM/AP di `docs/usulan/01_registri_aset_scope/`; backend `97 passed, 1 skipped`; E2E 16 langkah; migration drift `[]`).
 - Tahap 3 — Usulan Fitur 2 (Penjadwalan Penguji & Deteksi Bentrok): ✅ (migrasi `0020_tester_scheduling.py`, tabel `tester_unavailability`, kolom tambahan `engagement_members`, endpoint `/availability` dan `/workload-calendar`, force override beralasan + audit, UI ketersediaan/calendar, test `test_scheduling.py`, deliverable PM/AP di `docs/usulan/02_penjadwalan_penguji/`; backend `100 passed, 1 skipped`; E2E 17 langkah; DRIFT `[]`).
-- Tahap 4 — Usulan Fitur 3 (Tautan Unduh Laporan Final Klien): ⏳ belum.
+- Tahap 4 — Usulan Fitur 3 (Tautan Unduh Laporan Final Klien): ✅ (migrasi `0021_report_share_links.py`, tabel `report_share_links`, endpoint create/list/revoke/public download, token + HMAC kode akses + expiry + kuota + audit, UI PM dan halaman publik `share.html`/`share.js`, test `test_report_links.py`, deliverable PM/AP di `docs/usulan/03_tautan_laporan_klien/`; backend `102 passed, 1 skipped`; E2E 17 langkah; DRIFT `[]`).
 - Tahap 5 — Fase 0–1: ⏳ belum.
 - Tahap 6 — Fase 2: ⏳ belum.
 - Tahap 7 — Fase 3: ⏳ belum.

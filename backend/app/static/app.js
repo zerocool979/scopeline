@@ -21,6 +21,7 @@ const CVSS_METRICS = [
 ];
 const DEFAULT_VECTOR = 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N';
 const state = {token: sessionStorage.getItem('scopeline_token'), user: null};
+let lastReportLink = null;
 const $app = document.getElementById('app');
 
 // ---------- util (seluruh DOM dibangun dengan textContent: aman dari XSS) ----------
@@ -477,6 +478,60 @@ async function viewWorkloadCalendar(eid) {
     h('div', {class: 'card'}, h('h2', {}, 'Beban penguji'),
       data.users.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Penguji', 'Role', 'Member', 'Tidak tersedia', 'Engagement lain', 'Potensi bentrok'].map(x => h('th', {}, x)))),
         h('tbody', {}, userRows)) : h('p', {class: 'muted'}, 'Belum ada pengguna aktif.'))));
+}
+
+// ---------- tautan laporan final klien ----------
+async function viewReportLinks(eid) {
+  const [e, links] = await Promise.all([api('/engagements/' + eid), api(`/engagements/${eid}/report-links`)]);
+  const canCreate = state.user.role === 'lead';
+  const reload = () => viewReportLinks(eid).catch(x => toast(x.message, true));
+  const back = h('button', {class: 'sec', onclick: () => { location.hash = '#/engagements/' + eid; }}, '← Kembali ke engagement');
+  const kind = h('select', {}, h('option', {value: 'pretest'}, 'Pretest'), h('option', {value: 'retest'}, 'Retest'));
+  const hours = h('input', {type: 'number', min: '1', max: '8760', value: '24', required: true});
+  const max = h('input', {type: 'number', min: '1', max: '1000', value: '1', required: true});
+  const code = h('input', {maxlength: '128', minlength: '6', placeholder: 'Kosongkan untuk dibuat otomatis'});
+  const form = canCreate && h('form', {class: 'card', onsubmit: act(async (ev) => {
+    ev.preventDefault();
+    lastReportLink = await api(`/engagements/${eid}/report-links`, {method: 'POST', body: {
+      report_kind: kind.value, expires_in_hours: +hours.value, max_downloads: +max.value,
+      access_code: code.value || null,
+    }});
+    toast('Tautan laporan dibuat'); reload();
+  })}, h('h2', {}, 'Buat tautan unduh klien'),
+    h('p', {class: 'muted'}, 'Hanya dapat dibuat setelah laporan final disetujui Project Manager dan Engineer-Head Offensive Security. Kode akses ditampilkan sekali di sini.'),
+    h('div', {class: 'row'}, field('Jenis laporan', kind), field('Berlaku (jam)', hours), field('Maks. unduhan', max), field('Kode akses (opsional)', code)),
+    h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Buat tautan')));
+
+  const statusOf = l => {
+    if (l.revoked_at) return ['dicabut', 'none'];
+    if (new Date(l.expires_at) <= new Date()) return ['kedaluwarsa', 'warn'];
+    if (l.download_count >= l.max_downloads) return ['kuota habis', 'warn'];
+    return ['aktif', 'ok'];
+  };
+  const rows = links.map(l => {
+    const [statusLabel, badge] = statusOf(l);
+    return h('tr', {}, h('td', {}, l.report_kind), h('td', {}, h('span', {class: 'badge ' + badge}, statusLabel)),
+      h('td', {class: 'muted'}, String(l.expires_at).replace('T', ' ').slice(0, 16)),
+      h('td', {}, `${l.download_count}/${l.max_downloads}`),
+      h('td', {class: 'muted'}, l.last_downloaded_at ? String(l.last_downloaded_at).replace('T', ' ').slice(0, 16) : '-'),
+      h('td', {}, canCreate && !l.revoked_at && h('button', {class: 'warn', onclick: act(async () => {
+        if (!confirm('Cabut tautan unduhan ini?')) return;
+        await api(`/engagements/${eid}/report-links/${l.id}`, {method: 'DELETE'});
+        toast('Tautan laporan dicabut'); reload();
+      })}, 'Cabut')));
+  });
+  const createdCard = lastReportLink && lastReportLink.engagement_id === eid ? h('div', {class: 'card'},
+    h('h2', {}, 'Tautan baru — bagikan URL dan kode secara terpisah'),
+    h('p', {}, h('b', {}, 'URL: '), h('code', {}, (lastReportLink.share_url.startsWith('http') ? '' : location.origin) + lastReportLink.share_url)),
+    h('p', {}, h('b', {}, 'Kode akses: '), h('code', {}, lastReportLink.access_code)),
+    h('p', {class: 'muted'}, 'Kode akses tidak disimpan dalam bentuk plaintext dan tidak akan ditampilkan lagi.')) : null;
+  mount(layout('eng',
+    h('div', {class: 'between'}, h('h1', {}, `Tautan Laporan Klien — ${e.name}`), back),
+    h('p', {class: 'muted'}, 'Klien tidak memerlukan akun. Setiap pembuatan, unduhan, dan pencabutan tautan tercatat di audit log.'),
+    createdCard, form,
+    h('div', {class: 'card'}, h('h2', {}, 'Daftar tautan'),
+      links.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Jenis', 'Status', 'Kedaluwarsa', 'Unduhan', 'Terakhir diunduh', ''].map(x => h('th', {}, x)))),
+        h('tbody', {}, rows)) : h('p', {class: 'muted'}, 'Belum ada tautan laporan.'))));
 }
 
 // ---------- registri aset scope ----------
@@ -989,6 +1044,9 @@ function reportCard(id, activeTpl) {
     })}, 'Setujui laporan'));
   }
   actions.append(h('button', {onclick: dl('docx')}, 'Unduh DOCX'), h('button', {class: 'sec', onclick: dl('pdf')}, 'Unduh PDF'));
+  if (['lead', 'reviewer'].includes(state.user.role)) {
+    actions.append(h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/report-links`; }}, 'Tautan klien'));
+  }
   refresh().catch(x => { approvals.textContent = x.message; });
   return h('div', {class: 'card'}, h('h2', {}, 'Laporan'),
     h('div', {class: 'row'}, field('Jenis laporan', kind), h('div', {}, h('label', {}, draft, ' Sertakan temuan belum disetujui (ditandai DRAF)'))),
@@ -1318,6 +1376,7 @@ async function route() {
     if (p[0] === 'engagements' && p[2] === 'governance') return await viewGovernance(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'reviews') return await viewReviews(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'scope-assets') return await viewScopeAssets(+p[1]);
+    if (p[0] === 'engagements' && p[2] === 'report-links' && canManageMembers()) return await viewReportLinks(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'workload-calendar' && canManageMembers()) return await viewWorkloadCalendar(+p[1]);
     if (p[0] === 'availability') return await viewAvailability();
     if (p[0] === 'engagements') return await viewEngagement(+p[1]);

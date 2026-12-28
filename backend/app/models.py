@@ -320,6 +320,30 @@ class ReportTemplate(Base):
     created_by = relationship("User", foreign_keys=[created_by_id])
 
 
+class ReportShareLink(Base):
+    """Tautan unduh laporan final untuk klien tanpa akun."""
+    __tablename__ = "report_share_links"
+    __table_args__ = (
+        Index("ix_report_share_links_engagement_kind", "engagement_id", "report_kind"),
+    )
+    id = Column(Integer, primary_key=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=False, index=True)
+    report_kind = Column(String(16), nullable=False)  # pretest, retest
+    token = Column(String(64), unique=True, index=True, nullable=False)
+    access_code_hash = Column(String(128), nullable=False)
+    approval_fingerprint = Column(String(64), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    max_downloads = Column(Integer, default=1, nullable=False)
+    download_count = Column(Integer, default=0, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    last_downloaded_at = Column(DateTime, nullable=True)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+    engagement = relationship("Engagement")
+    created_by = relationship("User", foreign_keys=[created_by_id])
+
+
 class Ticket(Base):
     """Tiket operasional per engagement (berbeda dari Finding yang merupakan kerentanan)."""
     __tablename__ = "tickets"

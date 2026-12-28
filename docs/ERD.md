@@ -451,6 +451,21 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+    report_share_links {
+        int id PK
+        int engagement_id FK
+        string report_kind
+        string token
+        string access_code_hash
+        string approval_fingerprint
+        datetime expires_at
+        int max_downloads
+        int download_count
+        datetime revoked_at
+        datetime last_downloaded_at
+        int created_by_id FK
+        datetime created_at
+    }
     review_checklists {
         int id PK
         int engagement_id FK
@@ -877,6 +892,8 @@ erDiagram
     engagements ||--o{ report_sections : "report_id -> engagements.id"
     users ||--o{ report_sections : "created_by_id -> users.id"
     users ||--o{ report_sections : "updated_by_id -> users.id"
+    engagements ||--o{ report_share_links : "engagement_id -> engagements.id"
+    users ||--o{ report_share_links : "created_by_id -> users.id"
     engagements ||--o{ review_checklists : "engagement_id -> engagements.id"
     users ||--o{ review_checklists : "checked_by_id -> users.id"
     engagements ||--o{ review_queues : "engagement_id -> engagements.id"

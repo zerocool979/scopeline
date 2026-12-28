@@ -161,6 +161,9 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | GET | `/api/engagements/{eid}/remediation-tickets/{rt_id}/rounds` | `remediation_tickets.list_remediation_rounds` | remediation_tickets | list |
 | POST | `/api/engagements/{eid}/remediation-tickets/{rt_id}/rounds` | `remediation_tickets.create_remediation_round` | remediation_tickets | RemediationRoundOut |
 | GET | `/api/engagements/{eid}/report` | `reports.export_report` | reports | - |
+| GET | `/api/engagements/{eid}/report-links` | `report_links.list_report_links` | report_links | list |
+| POST | `/api/engagements/{eid}/report-links` | `report_links.create_report_link` | report_links | ReportLinkCreatedOut |
+| DELETE | `/api/engagements/{eid}/report-links/{lid}` | `report_links.revoke_report_link` | report_links | - |
 | GET | `/api/engagements/{eid}/report-sections` | `report_sections.list_report_sections` | report_sections | list |
 | POST | `/api/engagements/{eid}/report-sections` | `report_sections.create_report_section` | report_sections | ReportSectionOut |
 | GET | `/api/engagements/{eid}/report-sections/{section}` | `report_sections.get_report_section` | report_sections | ReportSectionOut |
@@ -293,6 +296,7 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | DELETE | `/api/programs/{pid}` | `programs.delete_program` | programs | - |
 | GET | `/api/programs/{pid}` | `programs.get_program` | programs | ProgramOut |
 | PATCH | `/api/programs/{pid}` | `programs.update_program` | programs | ProgramOut |
+| POST | `/api/public/report-links/{token}/download` | `report_links.download_report_link` | report_links | - |
 | GET | `/api/report-templates` | `templates.list_templates` | report-templates | - |
 | POST | `/api/report-templates` | `templates.upload_template` | report-templates | - |
 | GET | `/api/report-templates/active` | `templates.active_templates` | report-templates | - |
