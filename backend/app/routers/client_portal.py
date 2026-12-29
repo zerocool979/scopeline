@@ -32,6 +32,7 @@ from ..models import (
     utcnow,
 )
 from ..notifications import notify_many
+from ..webhook_service import safe_emit
 from ..schemas import (
     PortalAckIn,
     PortalSubmissionIn,
@@ -225,6 +226,8 @@ def portal_acknowledge(token: str, fid: int, data: PortalAckIn,
     targets = [m.id for m in e.members if m.role in ("lead", "reviewer")]
     notify_many(db, targets, "approval", f"Klien mengakui temuan F-{f.number:03d}",
                 f"Keputusan: {data.decision}", "finding", f.id, f"#/findings/{f.id}")
+    safe_emit(db, "client.acknowledged", {"engagement_id": e.id, "finding_id": f.id,
+                                          "decision": data.decision})
     db.commit()
     return {"finding_id": f.id, "decision": data.decision, "acknowledged_at": a.acknowledged_at.isoformat()}
 
@@ -257,6 +260,8 @@ def portal_submission(token: str, data: PortalSubmissionIn, db: Session = Depend
     targets = [m.id for m in e.members if m.role in ("lead", "reviewer")]
     notify_many(db, targets, "system", f"Kiriman klien: {sub.title}",
                 f"Jenis: {sub.kind}", "ticket", ticket.id, f"#/tickets/{ticket.id}")
+    safe_emit(db, "client.submitted", {"engagement_id": e.id, "submission_id": sub.id,
+                                       "ticket_id": ticket.id, "kind": sub.kind})
     db.commit()
     return {"submission_id": sub.id, "ticket_id": ticket.id, "status": sub.status}
 

@@ -37,6 +37,18 @@ erDiagram
         int token_version
         datetime created_at
     }
+    api_tokens {
+        int id PK
+        int user_id FK
+        string token_hash
+        string name
+        string scopes
+        int created_by_id FK
+        datetime created_at
+        datetime expires_at
+        datetime revoked_at
+        datetime last_used_at
+    }
     direct_messages {
         int id PK
         string conversation_id
@@ -304,6 +316,15 @@ erDiagram
         bool resolved
         int resolved_by_id FK
         datetime edited_at
+        datetime created_at
+        datetime updated_at
+    }
+    dashboard_views {
+        int id PK
+        int user_id FK
+        int engagement_id FK
+        string name
+        text widgets
         datetime created_at
         datetime updated_at
     }
@@ -680,6 +701,16 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+    webhooks {
+        int id PK
+        int engagement_id FK
+        string url
+        text secret_encrypted
+        text events
+        bool active
+        int created_by_id FK
+        datetime created_at
+    }
     worklogs {
         int id PK
         int engagement_id FK
@@ -812,6 +843,19 @@ erDiagram
         datetime updated_at
         datetime closed_at
     }
+    webhook_deliveries {
+        int id PK
+        int webhook_id FK
+        string event
+        text payload
+        string signature
+        string status
+        int attempts
+        int response_code
+        text last_error
+        datetime created_at
+        datetime delivered_at
+    }
     action_items {
         int id PK
         int mom_id FK
@@ -939,6 +983,8 @@ erDiagram
         string detail
         datetime created_at
     }
+    users ||--o{ api_tokens : "user_id -> users.id"
+    users ||--o{ api_tokens : "created_by_id -> users.id"
     users ||--o{ direct_messages : "sender_id -> users.id"
     users ||--o{ direct_messages : "recipient_id -> users.id"
     users ||--o{ engagements : "roe_approved_by_id -> users.id"
@@ -983,6 +1029,8 @@ erDiagram
     comments ||--o{ comments : "parent_id -> comments.id"
     users ||--o{ comments : "author_id -> users.id"
     users ||--o{ comments : "resolved_by_id -> users.id"
+    users ||--o{ dashboard_views : "user_id -> users.id"
+    engagements ||--o{ dashboard_views : "engagement_id -> engagements.id"
     engagements ||--o{ decision_logs : "engagement_id -> engagements.id"
     decision_logs ||--o{ decision_logs : "supersedes_id -> decision_logs.id"
     users ||--o{ decision_logs : "created_by_id -> users.id"
@@ -1047,6 +1095,8 @@ erDiagram
     users ||--o{ ticket_templates : "created_by_id -> users.id"
     engagements ||--o{ ticket_workflows : "engagement_id -> engagements.id"
     users ||--o{ ticket_workflows : "created_by_id -> users.id"
+    engagements ||--o{ webhooks : "engagement_id -> engagements.id"
+    users ||--o{ webhooks : "created_by_id -> users.id"
     engagements ||--o{ worklogs : "engagement_id -> engagements.id"
     users ||--o{ worklogs : "user_id -> users.id"
     engagements ||--o{ assets : "engagement_id -> engagements.id"
@@ -1077,6 +1127,7 @@ erDiagram
     users ||--o{ tickets : "assignee_id -> users.id"
     findings ||--o{ tickets : "finding_id -> findings.id"
     moms ||--o{ tickets : "linked_mom_id -> moms.id"
+    webhooks ||--o{ webhook_deliveries : "webhook_id -> webhooks.id"
     moms ||--o{ action_items : "mom_id -> moms.id"
     tickets ||--o{ action_items : "ticket_id -> tickets.id"
     engagements ||--o{ action_items : "engagement_id -> engagements.id"

@@ -618,6 +618,73 @@ class KickoffItem(Base):
     owner = relationship("User", foreign_keys=[owner_id])
 
 
+class Webhook(Base):
+    """Endpoint outbound untuk event SCOPELINE (HMAC signature + retry + log)."""
+    __tablename__ = "webhooks"
+    id = Column(Integer, primary_key=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=True, index=True)
+    url = Column(String(2000), nullable=False)
+    secret_encrypted = Column(Text, nullable=False)
+    events = Column(Text, default="", nullable=False)  # JSON list nama event
+    active = Column(Boolean, default=True, nullable=False)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+    engagement = relationship("Engagement")
+    created_by = relationship("User", foreign_keys=[created_by_id])
+    deliveries = relationship("WebhookDelivery", cascade="all, delete-orphan",
+                              order_by="WebhookDelivery.id", back_populates="webhook")
+
+
+class WebhookDelivery(Base):
+    """Log pengiriman webhook dengan percobaan ulang dan kode respons."""
+    __tablename__ = "webhook_deliveries"
+    id = Column(Integer, primary_key=True)
+    webhook_id = Column(Integer, ForeignKey("webhooks.id", ondelete="CASCADE"), nullable=False, index=True)
+    event = Column(String(64), nullable=False)
+    payload = Column(Text, default="", nullable=False)
+    signature = Column(String(128), default="", nullable=False)
+    status = Column(String(16), default="pending", nullable=False)  # pending | delivered | failed
+    attempts = Column(Integer, default=0, nullable=False)
+    response_code = Column(Integer, nullable=True)
+    last_error = Column(Text, default="", nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    delivered_at = Column(DateTime, nullable=True)
+
+    webhook = relationship("Webhook", back_populates="deliveries")
+
+
+class ApiToken(Base):
+    """Token API untuk service account (sk-...), scoping opsional."""
+    __tablename__ = "api_tokens"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    name = Column(String(120), default="", nullable=False)
+    scopes = Column(String(500), default="", nullable=False)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+    last_used_at = Column(DateTime, nullable=True)
+
+    user = relationship("User", foreign_keys=[user_id])
+
+
+class DashboardView(Base):
+    """Tata letak dasbor kustom per pengguna (widget JSON)."""
+    __tablename__ = "dashboard_views"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=True)
+    name = Column(String(120), default="", nullable=False)
+    widgets = Column(Text, default="", nullable=False)  # JSON list widget
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    user = relationship("User", foreign_keys=[user_id])
+
+
 class MoM(Base):
     """Minutes of Meeting: title, date, attendees, decisions, action items, attachments."""
     __tablename__ = "moms"

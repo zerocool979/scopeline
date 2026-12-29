@@ -15,10 +15,22 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 
 | Method | Path | Handler | Tags | Response model |
 |---|---|---|---|---|
+| GET | `/api/analytics/audit-analytics` | `analytics.audit_analytics` | analytics | - |
+| GET | `/api/analytics/audit-export` | `analytics.audit_export_siem` | analytics | - |
+| GET | `/api/analytics/custom-dashboard` | `analytics.custom_dashboard` | analytics | - |
+| POST | `/api/analytics/dashboard-views` | `analytics.save_dashboard_view` | analytics | - |
+| DELETE | `/api/analytics/dashboard-views/{vid}` | `analytics.delete_dashboard_view` | analytics | - |
+| GET | `/api/analytics/portfolio-benchmark` | `analytics.portfolio_benchmark` | analytics | - |
+| GET | `/api/analytics/predictive-risk` | `analytics.predictive_risk` | analytics | - |
+| GET | `/api/analytics/risk-heatmap` | `analytics.risk_heatmap` | analytics | - |
+| GET | `/api/analytics/ssvc-decision-points` | `analytics.ssvc_decision_points` | analytics | - |
 | GET | `/api/assignments` | `collab.list_my_assignments` | collaboration | - |
 | DELETE | `/api/assignments/{aid}` | `collab.delete_assignment` | collaboration | - |
 | PATCH | `/api/assignments/{aid}` | `collab.update_assignment` | collaboration | - |
 | GET | `/api/audit` | `reports.audit_log` | reports | - |
+| GET | `/api/auth/api-tokens` | `auth.list_api_tokens` | auth | - |
+| POST | `/api/auth/api-tokens` | `auth.create_api_token` | auth | - |
+| DELETE | `/api/auth/api-tokens/{tid}` | `auth.revoke_api_token` | auth | - |
 | POST | `/api/auth/change-password` | `auth.change_password` | auth | - |
 | POST | `/api/auth/login` | `auth.login` | auth | - |
 | GET | `/api/auth/me` | `auth.me` | auth | UserOut |
@@ -26,9 +38,15 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | POST | `/api/auth/mfa/enable` | `auth.mfa_enable` | auth | - |
 | POST | `/api/auth/mfa/setup` | `auth.mfa_setup` | auth | - |
 | GET | `/api/automation` | `automation.list_automations` | automation | - |
+| POST | `/api/automation/emit` | `automation.emit_webhook_event` | automation | - |
 | POST | `/api/automation/meeting-sweep` | `automation.run_meeting_sweep` | automation | dict |
 | POST | `/api/automation/sla-sweep` | `automation.run_global_sla_sweep` | automation | dict |
-| POST | `/api/automation/webhook` | `automation.register_webhook` | automation | - |
+| GET | `/api/automation/webhooks` | `automation.list_webhooks` | automation | - |
+| POST | `/api/automation/webhooks` | `automation.create_webhook` | automation | - |
+| DELETE | `/api/automation/webhooks/{wid}` | `automation.delete_webhook` | automation | - |
+| PATCH | `/api/automation/webhooks/{wid}` | `automation.update_webhook` | automation | - |
+| GET | `/api/automation/webhooks/{wid}/deliveries` | `automation.list_webhook_deliveries` | automation | - |
+| POST | `/api/automation/webhooks/{wid}/deliveries/{did}/replay` | `automation.replay_webhook_delivery` | automation | - |
 | GET | `/api/availability` | `availability.list_availability` | availability | list |
 | POST | `/api/availability` | `availability.create_availability` | availability | AvailabilityOut |
 | DELETE | `/api/availability/{aid}` | `availability.delete_availability` | availability | - |
@@ -124,6 +142,7 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | GET | `/api/engagements/{eid}/findings` | `findings.list_findings` | findings | - |
 | POST | `/api/engagements/{eid}/findings` | `findings.create_finding` | findings | - |
 | POST | `/api/engagements/{eid}/findings/import` | `findings.import_findings` | findings | - |
+| POST | `/api/engagements/{eid}/findings/import-scanner` | `findings.import_scanner_findings` | findings | - |
 | GET | `/api/engagements/{eid}/findings/{fid}/retests` | `retest_rounds.list_retests` | retests | list |
 | POST | `/api/engagements/{eid}/findings/{fid}/retests` | `findings.add_retest` | findings | - |
 | POST | `/api/engagements/{eid}/findings/{fid}/retests` | `retest_rounds.create_retest` | retests | RetestOut |

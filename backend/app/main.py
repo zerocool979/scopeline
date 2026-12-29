@@ -15,6 +15,7 @@ from .models import AuditLog, ReportTemplate, User, utcnow
 from .routers import auth, collab, engagements, findings, notes, reports, templates, users
 from .routers import (
     action_items,
+    analytics,
     assets,
     approval_delegation,
     auto_bot_notification,
@@ -162,6 +163,7 @@ for r in (
     severity_overrides, finding_duplicates, finding_relations, evidence_vaults,
     fix_verification, remediation_tickets, regression_checks,
     client_portal,
+    analytics,
     retest_planner,
     retest_rounds,
 ):

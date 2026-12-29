@@ -2064,3 +2064,19 @@ class PortalSubmissionIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     body: str = Field(default="", max_length=20000)
     kind: Literal["question", "clarification", "retest_request"] = "question"
+
+
+# ---------- Tahap 10: Webhook outbound ----------
+
+class WebhookCreate(BaseModel):
+    engagement_id: int | None = None
+    url: str = Field(min_length=1, max_length=2000)
+    secret: str = Field(default="", max_length=500)
+    events: list[str] = Field(default_factory=list, max_length=20)
+
+
+class WebhookUpdate(BaseModel):
+    url: str | None = Field(default=None, min_length=1, max_length=2000)
+    secret: str | None = Field(default=None, max_length=500)
+    events: list[str] | None = Field(default=None, max_length=20)
+    active: bool | None = None

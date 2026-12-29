@@ -44,6 +44,7 @@ from ..models import (
 from ..notifications import engagement_recipients, notify, notify_many
 from ..schemas import CvssIn, FindingIn, FindingStatusIn, FindingUpdate, RetestIn, RetestOut, ReviewIn, TemplateIn
 from ..security import decrypt_evidence, encrypt_evidence
+from ..webhook_service import safe_emit
 from .severity_overrides import expire_overrides
 
 router = APIRouter(prefix="/api", tags=["findings"])
@@ -238,6 +239,9 @@ def create_finding(eid: int, data: FindingIn, db: Session = Depends(get_db),
     f = _create_finding(db, e, user, data)
     notify_many(db, engagement_recipients(e), "review", f"Temuan baru: {f.title}",
                 f"F-{f.number:03d} · {f.severity}", "finding", f.id, f"#/findings/{f.id}", user.id)
+    safe_emit(db, "finding.created", {"engagement_id": e.id, "finding_id": f.id,
+                                      "code": f"F-{f.number:03d}", "title": f.title,
+                                      "severity": f.severity})
     db.commit()
     return _out(f, user)
 
@@ -361,6 +365,8 @@ def review_finding(fid: int, data: ReviewIn, db: Session = Depends(get_db), user
         if f.review_status not in ("draft", "changes_requested"):
             raise HTTPException(409, "Temuan sudah diajukan atau disetujui")
         f.review_status, f.review_note = "in_review", data.note.strip()
+        safe_emit(db, "review.requested", {"engagement_id": e.id, "finding_id": f.id,
+                                           "code": f"F-{f.number:03d}", "title": f.title})
     else:
         if user.role not in REVIEWERS:
             raise HTTPException(403, "Hanya Engineer-Head Offensive Security yang dapat meninjau temuan")
@@ -432,7 +438,10 @@ def add_retest(eid: int, fid: int, data: RetestIn, db: Session = Depends(get_db)
     if not f:
         raise HTTPException(404, "Temuan tidak ditemukan")
     _ensure_active(e)
-    _record_retest(db, f, e, data, user)
+    r = _record_retest(db, f, e, data, user)
+    if data.result == "passed":
+        safe_emit(db, "retest.passed", {"engagement_id": e.id, "finding_id": f.id,
+                                        "round_no": r.round_no, "title": f.title})
     db.commit()
     return _out(f, user)
 
@@ -739,3 +748,76 @@ def delete_template(tid: int, db: Session = Depends(get_db), user: User = Depend
             prev.is_latest = True
     db.commit()
     return Response(status_code=204)
+
+
+# ---------- Impor hasil scanner otomatis (human-in-the-loop, Tahap 10) ----------
+
+SEV_MAP = {"critical": "critical", "high": "high", "medium": "medium", "low": "low",
+           "info": "none", "informational": "none", "unknown": "none"}
+_FALLBACK_VECTORS = {
+    "critical": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+    "high": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:L/SC:L/SI:L/SA:L",
+    "medium": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N",
+    "low": "CVSS:4.0/AV:N/AC:H/AT:N/PR:L/UI:P/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N",
+    "none": "CVSS:4.0/AV:N/AC:H/AT:N/PR:L/UI:P/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+}
+
+
+@router.post("/engagements/{eid}/findings/import-scanner")
+def import_scanner_findings(eid: int, file: UploadFile = File(...),
+                            db: Session = Depends(get_db),
+                            user: User = Depends(require_roles(*WRITERS))):
+    """Impor hasil scanner (nuclei JSON-lines). Temuan dibuat sebagai DRAF untuk
+    diverifikasi manusia — tidak otomatis masuk review/laporan."""
+    e = load_engagement(db, user, eid)
+    _ensure_active(e)
+    raw = file.file.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        raise HTTPException(413, "Berkas scanner terlalu besar (maks 1 MB)")
+    created, errors = 0, []
+    rows = []
+    for i, line in enumerate(raw.decode("utf-8-sig", "replace").splitlines(), start=1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append((i, json.loads(line)))
+        except json.JSONDecodeError as exc:
+            errors.append({"line": i, "error": f"JSON tidak valid: {exc}"})
+    if len(rows) > 500:
+        raise HTTPException(413, "Maksimal 500 hasil per impor")
+    for i, item in rows:
+        if not isinstance(item, dict):
+            errors.append({"line": i, "error": "Baris bukan objek JSON"})
+            continue
+        info = item.get("info") or {}
+        title = str(info.get("name") or item.get("template-id") or "").strip()
+        if not title:
+            errors.append({"line": i, "error": "Nama temuan tidak ditemukan (info.name)"})
+            continue
+        sev_raw = str(info.get("severity") or "info").lower()
+        sev = SEV_MAP.get(sev_raw, "none")
+        vector = _FALLBACK_VECTORS[sev]
+        score, rating = calculate(vector)
+        try:
+            nxt = (db.query(func.max(Finding.number)).filter(Finding.engagement_id == e.id)
+                   .scalar() or 0) + 1
+            f = Finding(
+                engagement_id=e.id, number=nxt, title=title[:200],
+                description=str(info.get("description") or "")[:20000],
+                impact="", recommendation="",
+                cvss_vector=vector, cvss_version="4.0", cvss_score=score, severity=rating,
+                status="open", created_by_id=user.id,
+            )
+            db.add(f)
+            db.flush()
+            audit.log(db, user, "finding_scanner_imported", "finding", f.id,
+                      f"scanner:{item.get('template-id') or 'nuclei'} host:{item.get('host')}")
+            created += 1
+        except HTTPException as exc:
+            errors.append({"line": i, "error": str(exc.detail)})
+    audit.log(db, user, "findings_scanner_import", "engagement", e.id,
+              f"{created} dibuat, {len(errors)} gagal")
+    db.commit()
+    return {"created": created, "errors": errors,
+            "note": "Temuan hasil scanner berstatus draft dan wajib diverifikasi manusia."}

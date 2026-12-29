@@ -1,15 +1,19 @@
+import hashlib
+import secrets
 import time
 from collections import defaultdict
+from datetime import timedelta
 
 import pyotp
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import audit
 from ..config import settings
 from ..database import get_db
-from ..deps import current_user
-from ..models import User, utcnow
+from ..deps import current_user, require_roles
+from ..models import ApiToken, User, utcnow
 from ..schemas import LoginIn, OtpIn, PasswordChange, PasswordIn, UserOut
 from ..security import (
     DUMMY_HASH,
@@ -135,3 +139,60 @@ def mfa_disable(data: PasswordIn, user: User = Depends(current_user), db: Sessio
     audit.log(db, user, "mfa_disabled", "user", user.id)
     db.commit()
     return {"detail": "MFA dinonaktifkan"}
+
+
+# ---------- Token API (service account, Tahap 10) ----------
+
+class ApiTokenIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    username: str = Field(min_length=1, max_length=64)
+    scopes: str = Field(default="read", max_length=500)
+    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+
+
+@router.post("/api-tokens", status_code=201)
+def create_api_token(data: ApiTokenIn, db: Session = Depends(get_db),
+                     user: User = Depends(require_roles("lead", "admin"))):
+    """Buat token API untuk service account (akun pengguna yang sudah ada)."""
+    target = db.query(User).filter(User.username == data.username).first()
+    if not target:
+        raise HTTPException(404, "Pengguna service account tidak ditemukan")
+    raw = "sk_" + secrets.token_urlsafe(30)
+    expires = utcnow() + timedelta(days=data.expires_in_days) if data.expires_in_days else None
+    row = ApiToken(
+        user_id=target.id, token_hash=hashlib.sha256(raw.encode()).hexdigest(),
+        name=data.name.strip()[:120], scopes=data.scopes,
+        created_by_id=user.id, expires_at=expires,
+    )
+    db.add(row)
+    db.flush()
+    audit.log(db, user, "api_token_created", "api_token", row.id,
+              f"user:{target.username} name:{row.name}")
+    db.commit()
+    return {"id": row.id, "name": row.name, "user_id": target.id, "scopes": row.scopes,
+            "expires_at": expires.isoformat() if expires else None, "token": raw}
+
+
+@router.get("/api-tokens")
+def list_api_tokens(db: Session = Depends(get_db),
+                    user: User = Depends(require_roles("lead", "admin"))):
+    rows = db.query(ApiToken).order_by(ApiToken.id.desc()).all()
+    return [{
+        "id": t.id, "name": t.name, "user_id": t.user_id, "scopes": t.scopes,
+        "created_at": t.created_at.isoformat(),
+        "expires_at": t.expires_at.isoformat() if t.expires_at else None,
+        "revoked_at": t.revoked_at.isoformat() if t.revoked_at else None,
+        "last_used_at": t.last_used_at.isoformat() if t.last_used_at else None,
+    } for t in rows]
+
+
+@router.delete("/api-tokens/{tid}", status_code=204)
+def revoke_api_token(tid: int, db: Session = Depends(get_db),
+                     user: User = Depends(require_roles("lead", "admin"))):
+    t = db.get(ApiToken, tid)
+    if not t:
+        raise HTTPException(404, "Token API tidak ditemukan")
+    t.revoked_at = utcnow()
+    audit.log(db, user, "api_token_revoked", "api_token", t.id, t.name)
+    db.commit()
+    return None

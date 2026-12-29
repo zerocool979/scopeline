@@ -50,6 +50,16 @@ def is_totp_secret_encrypted(stored: str) -> bool:
     return stored.startswith(_TOTP_PREFIX)
 
 
+def encrypt_secret(secret: str) -> str:
+    """Enkripsi rahasia umum (mis. webhook shared secret) dengan cipher aplikasi."""
+    return encrypt_totp_secret(secret)
+
+
+def decrypt_secret(stored: str) -> str:
+    """Baca rahasia umum terenkripsi; kompatibel dengan nilai legacy plaintext."""
+    return decrypt_totp_secret(stored)
+
+
 DUMMY_HASH = hash_password("dummy-password-for-timing")
 
 

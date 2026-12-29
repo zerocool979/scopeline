@@ -1,10 +1,12 @@
+import hashlib
+
 import jwt
 from fastapi import Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from .database import SessionLocal, get_db
-from .models import Engagement, User
+from .models import ApiToken, Engagement, User, utcnow
 from .security import decode_token
 
 bearer = HTTPBearer(auto_error=False)
@@ -20,8 +22,30 @@ TEMPLATE_ROLES = ("writer",)      # Engineer-Lead Technical Writer
 NOTE_ROLES = ("lead", "tester", "reviewer")
 AUDIT_ROLES = ("admin", "lead")
 
+API_TOKEN_PREFIX = "sk_"
+
+
+def _hash_api_token(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _user_from_api_token(db: Session, raw: str) -> User:
+    row = db.query(ApiToken).filter(ApiToken.token_hash == _hash_api_token(raw)).first()
+    if not row or row.revoked_at is not None:
+        raise HTTPException(401, "Token API tidak valid")
+    if row.expires_at is not None and row.expires_at <= utcnow():
+        raise HTTPException(401, "Token API kedaluwarsa")
+    user = db.get(User, row.user_id)
+    if not user or not user.is_active:
+        raise HTTPException(401, "Pemilik token API tidak aktif")
+    row.last_used_at = utcnow()
+    db.commit()
+    return user
+
 
 def _user_from_token(db: Session, raw: str) -> User:
+    if raw.startswith(API_TOKEN_PREFIX):
+        return _user_from_api_token(db, raw)
     try:
         payload = decode_token(raw)
         user = db.get(User, int(payload["sub"]))

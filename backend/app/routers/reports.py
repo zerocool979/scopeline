@@ -20,6 +20,7 @@ from ..deps import (
 from ..models import (FINDING_STATUS, AuditLog, Engagement, PublishedReport, ReportApproval,
                       ReportSection, ReportTemplate, User, utcnow)
 from ..reporting import BUCKET_LABEL, PdfUnavailable, build_docx, compare_findings, docx_to_pdf
+from ..webhook_service import safe_emit
 from .engagements import eng_out
 from .findings import finding_out
 
@@ -149,6 +150,8 @@ def publish_report(eid: int, kind: str, db: Session = Depends(get_db),
                 sec.published_at = utcnow()
         audit.log(db, user, "report_published", "engagement", e.id,
                   f"{kind} checksum:{checksum[:12]}")
+        safe_emit(db, "report.published", {"engagement_id": e.id, "kind": kind,
+                                           "checksum_sha256": checksum})
     db.commit()
     return {"kind": kind, "fingerprint": fingerprint, "checksum_sha256": checksum,
             "published_at": existing.published_at.isoformat()}

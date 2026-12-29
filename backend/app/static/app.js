@@ -534,8 +534,41 @@ async function viewEngagement(id) {
           toast(`${r.created} temuan diimpor, ${r.errors.length} gagal`, r.errors.length > 0); reload();
         })}, 'Impor'))),
     reportCard(id, activeTpl), comparisonCard(cmp), deltaCard(delta), notesCard(id, notes, noteTpls),
-    h('div', {id: 'portal-area'})));
+    h('div', {id: 'portal-area'}), h('div', {id: 'analytics-area'})));
   if (isStaff() || state.user.role === 'reviewer') renderPortalCard(id);
+  renderAnalyticsCard(id);
+}
+
+// ---------- analitik (Tahap 10) ----------
+async function renderAnalyticsCard(eid) {
+  const host = document.getElementById('analytics-area');
+  if (!host) return;
+  const [heat, pred, ssvc] = await Promise.all([
+    api(`/analytics/risk-heatmap?eid=${eid}`).catch(() => null),
+    api(`/analytics/predictive-risk?eid=${eid}`).catch(() => null),
+    api(`/analytics/ssvc-decision-points?eid=${eid}`).catch(() => null),
+  ]);
+  if (!heat) { host.replaceChildren(); return; }
+  const heatRows = heat.heatmap.filter(x => x.count > 0).map(x => h('tr', {},
+    h('td', {}, h('span', {class: 'badge ' + x.severity}, SEV[x.severity] || x.severity)),
+    h('td', {}, x.count), h('td', {class: 'muted'}, x.open + ' terbuka'),
+    h('td', {}, h('span', {class: 'badge ' + x.risk_level}, x.risk_level))));
+  const predRow = pred ? h('div', {class: 'stats'},
+    h('div', {class: 'stat'}, h('b', {}, pred.open_findings), h('span', {class: 'muted'}, 'Terbuka')),
+    h('div', {class: 'stat'}, h('b', {}, pred.projected_days_remaining ?? '-'), h('span', {class: 'muted'}, 'Hari estimasi selesai')),
+    h('div', {class: 'stat'}, h('b', {}, Math.round(pred.sla_breach_risk * 100) + '%'), h('span', {class: 'muted'}, 'Risiko SLA breach')),
+    h('div', {class: 'stat'}, h('b', {}, pred.risk_score), h('span', {class: 'muted'}, 'Skor risiko'))) : null;
+  const ssvcRows = (ssvc?.decision_points || []).map(d => h('tr', {},
+    h('td', {}, d.code), h('td', {}, d.title),
+    h('td', {}, h('span', {class: 'badge ' + (d.decision === 'act' ? 'critical' : d.decision === 'attend' ? 'medium' : 'none')}, d.decision))));
+  host.replaceChildren(h('div', {class: 'card', id: 'analytics'}, h('h2', {}, 'Analitik Risiko'),
+    h('h3', {}, 'Risk heatmap'), heatRows.length
+      ? h('table', {}, h('thead', {}, h('tr', {}, ['Severity', 'Jumlah', 'Terbuka', 'Level risiko'].map(x => h('th', {}, x)))), h('tbody', {}, heatRows))
+      : h('p', {class: 'muted'}, 'Belum ada temuan.'),
+    predRow && h('div', {}, h('h3', {}, 'Prediksi & risiko'), predRow,
+      pred.at_risk && h('p', {class: 'err'}, 'Proyeksi selesai melewati tanggal berakhir engagement.')),
+    ssvcRows.length ? h('div', {}, h('h3', {}, 'SSVC — prioritas keputusan'),
+      h('table', {}, h('thead', {}, h('tr', {}, ['ID', 'Judul', 'Keputusan'].map(x => h('th', {}, x)))), h('tbody', {}, ssvcRows))) : null));
 }
 
 // ---------- portal klien (PM) ----------
@@ -1648,9 +1681,81 @@ async function viewNote(id) {
 // ---------- log audit ----------
 async function viewAudit() {
   const rows = await api('/audit?limit=300');
-  mount(layout('audit', h('h1', {}, 'Log Audit'), h('div', {class: 'card'}, h('table', {}, h('thead', {}, h('tr', {}, ['Waktu (UTC)', 'Pengguna', 'Aksi', 'Objek', 'Detail'].map(x => h('th', {}, x)))),
-    h('tbody', {}, rows.map(r => h('tr', {}, h('td', {class: 'muted'}, String(r.created_at).replace('T', ' ').slice(0, 19)), h('td', {}, r.username), h('td', {}, r.action),
-      h('td', {}, r.entity ? `${r.entity}#${r.entity_id ?? ''}` : ''), h('td', {}, r.detail))))))));
+  const auditCard = h('div', {class: 'card'}, h('table', {},
+    h('thead', {}, h('tr', {}, ['Waktu (UTC)', 'Pengguna', 'Aksi', 'Objek', 'Detail'].map(x => h('th', {}, x)))),
+    h('tbody', {}, rows.map(r => h('tr', {},
+      h('td', {class: 'muted'}, String(r.created_at).replace('T', ' ').slice(0, 19)),
+      h('td', {}, r.username), h('td', {}, r.action),
+      h('td', {}, r.entity ? `${r.entity}#${r.entity_id ?? ''}` : ''), h('td', {}, r.detail))))));
+  mount(layout('audit', h('h1', {}, 'Log Audit'), auditCard, h('div', {id: 'integration-area'})));
+  renderIntegrationCards();
+}
+
+// ---------- integrasi: webhook outbound & token API (Tahap 10) ----------
+async function renderIntegrationCards() {
+  const host = document.getElementById('integration-area');
+  if (!host) return;
+  const reload = () => renderIntegrationCards().catch(x => toast(x.message, true));
+  const [webhooks, apiTokens] = await Promise.all([
+    api('/automation/webhooks').catch(() => []),
+    api('/auth/api-tokens').catch(() => []),
+  ]);
+  const whRows = webhooks.map(w => h('tr', {},
+    h('td', {class: 'mono'}, w.url.length > 40 ? w.url.slice(0, 40) + '…' : w.url),
+    h('td', {class: 'muted'}, (w.events || []).join(', ') || 'semua event'),
+    h('td', {}, h('span', {class: 'badge ' + (w.active ? 'ok' : 'none')}, w.active ? 'Aktif' : 'Nonaktif')),
+    h('td', {}, h('div', {class: 'actions'},
+      h('button', {class: 'sec', onclick: act(async () => {
+        const ds = await api(`/automation/webhooks/${w.id}/deliveries`);
+        alert(ds.map(d => `${d.event} ${d.status} percobaan:${d.attempts} http:${d.response_code ?? '-'} ${d.last_error}`).join('\n') || 'Belum ada pengiriman');
+      })}, 'Log'),
+      h('button', {class: 'sec', onclick: act(async () => {
+        await api('/automation/emit', {method: 'POST', body: {event: 'finding.created', payload: {}}});
+        toast('Event uji dikirim');
+      })}, 'Kirim uji'),
+      h('button', {class: 'warn', onclick: act(async () => {
+        await api('/automation/webhooks/' + w.id, {method: 'PATCH', body: {active: !w.active}}); toast('Status diubah'); reload();
+      })}, w.active ? 'Nonaktifkan' : 'Aktifkan'),
+      h('button', {class: 'warn', onclick: act(async () => {
+        if (!confirm('Hapus webhook ini?')) return;
+        await api('/automation/webhooks/' + w.id, {method: 'DELETE'}); toast('Webhook dihapus'); reload();
+      })}, 'Hapus')))));
+  const whUrl = h('input', {placeholder: 'https://…', maxlength: '2000'});
+  const whSecret = h('input', {type: 'password', placeholder: 'Shared secret HMAC (opsional)'});
+  const whEvents = h('input', {placeholder: 'finding.created,report.published (kosong = semua)'});
+  const tokRows = apiTokens.map(t => h('tr', {},
+    h('td', {}, t.name), h('td', {class: 'muted'}, t.scopes || '-'),
+    h('td', {class: 'muted'}, t.last_used_at ? String(t.last_used_at).slice(0, 16) : 'belum dipakai'),
+    h('td', {}, h('span', {class: 'badge ' + (t.revoked_at ? 'none' : 'ok')}, t.revoked_at ? 'Dicabut' : 'Aktif')),
+    h('td', {}, !t.revoked_at && h('button', {class: 'warn', onclick: act(async () => {
+      await api('/auth/api-tokens/' + t.id, {method: 'DELETE'}); toast('Token dicabut'); reload();
+    })}, 'Cabut'))));
+  const tokName = h('input', {maxlength: '120', placeholder: 'mis. CI pipeline'});
+  const tokUser = h('input', {placeholder: 'username pemilik (service account)'});
+  host.replaceChildren(
+    h('div', {class: 'card', id: 'webhooks'}, h('h2', {}, 'Webhook Outbound'),
+      h('p', {class: 'muted'}, 'Event dikirim dengan header HMAC-SHA256 (X-SCOPELINE-Signature), percobaan ulang otomatis, dan log pengiriman.'),
+      whRows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['URL', 'Event', 'Status', ''].map(x => h('th', {}, x)))), h('tbody', {}, whRows))
+        : h('p', {class: 'muted'}, 'Belum ada webhook terdaftar.'),
+      h('form', {onsubmit: act(async ev => {
+        ev.preventDefault();
+        await api('/automation/webhooks', {method: 'POST', body: {
+          url: whUrl.value, secret: whSecret.value,
+          events: whEvents.value.split(',').map(x => x.trim()).filter(Boolean)}});
+        toast('Webhook terdaftar'); reload();
+      })}, h('div', {class: 'row'}, field('URL', whUrl), field('Secret', whSecret), field('Event (dipisah koma)', whEvents)),
+        h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Daftarkan webhook')))),
+    h('div', {class: 'card', id: 'api-tokens'}, h('h2', {}, 'Token API (Service Account)'),
+      h('p', {class: 'muted'}, 'Token sk_… dipakai otomasi eksternal dengan identitas pengguna terkait. Plaintext hanya tampil sekali saat dibuat.'),
+      tokRows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Nama', 'Scope', 'Terakhir dipakai', 'Status', ''].map(x => h('th', {}, x)))), h('tbody', {}, tokRows))
+        : h('p', {class: 'muted'}, 'Belum ada token API.'),
+      h('form', {onsubmit: act(async ev => {
+        ev.preventDefault();
+        const r = await api('/auth/api-tokens', {method: 'POST', body: {name: tokName.value, username: tokUser.value, scopes: 'read'}});
+        prompt('Token API (simpan sekarang, hanya ditampilkan sekali):', r.token);
+        reload();
+      })}, h('div', {class: 'row'}, field('Nama token', tokName), field('Username pemilik', tokUser)),
+        h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Buat token API')))));
 }
 
 // ---------- pengguna ----------
