@@ -116,6 +116,7 @@ class Engagement(Base):
     brand_name = Column(String(120), default="", nullable=False)
     brand_color = Column(String(16), default="", nullable=False)
     brand_logo = Column(String(500), default="", nullable=False)
+    classification = Column(String(16), default="confidential", nullable=False)
     created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
@@ -263,6 +264,9 @@ class AuditLog(Base):
     entity = Column(String(32), default="", nullable=False)
     entity_id = Column(Integer, nullable=True)
     detail = Column(String(1000), default="", nullable=False)
+    # Rantai hash immutable (Tahap 11): entry_hash = SHA-256(prev_hash | payload)
+    prev_entry_hash = Column(String(64), nullable=True)
+    entry_hash = Column(String(64), nullable=True)
 
 
 class NoteTemplate(Base):
@@ -669,6 +673,67 @@ class ApiToken(Base):
     last_used_at = Column(DateTime, nullable=True)
 
     user = relationship("User", foreign_keys=[user_id])
+
+
+DATA_CLASSIFICATIONS = ("public", "internal", "confidential", "restricted")
+INVOICE_STATUS = ("draft", "sent", "paid", "cancelled")
+CONTRACT_STATUS = ("draft", "active", "completed", "cancelled")
+
+
+class Contract(Base):
+    """Kontrak klien per engagement (nilai, model tagihan, milestone)."""
+    __tablename__ = "contracts"
+    id = Column(Integer, primary_key=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=False, index=True)
+    client_name = Column(String(200), default="", nullable=False)
+    value = Column(Float, default=0, nullable=False)
+    currency = Column(String(8), default="IDR", nullable=False)
+    billing_model = Column(String(24), default="fixed_price", nullable=False)  # fixed_price | t_m | milestone
+    rate_card = Column(Float, nullable=True)  # tarif per jam untuk time & material
+    start_date = Column(Date, nullable=True)
+    end_date = Column(Date, nullable=True)
+    status = Column(String(16), default="active", nullable=False, index=True)
+    notes = Column(Text, default="", nullable=False)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    engagement = relationship("Engagement")
+    created_by = relationship("User", foreign_keys=[created_by_id])
+    milestones = relationship("ContractMilestone", cascade="all, delete-orphan",
+                              order_by="ContractMilestone.id", back_populates="contract")
+    invoices = relationship("Invoice", cascade="all, delete-orphan",
+                            order_by="Invoice.id", back_populates="contract")
+
+
+class ContractMilestone(Base):
+    """Milestone tagihan dalam kontrak."""
+    __tablename__ = "contract_milestones"
+    id = Column(Integer, primary_key=True)
+    contract_id = Column(Integer, ForeignKey("contracts.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    amount = Column(Float, default=0, nullable=False)
+    due_date = Column(Date, nullable=True)
+    status = Column(String(16), default="pending", nullable=False)  # pending | completed | invoiced
+
+    contract = relationship("Contract", back_populates="milestones")
+
+
+class Invoice(Base):
+    """Tagihan (manual; gateway pembayaran menyusul bila kredensial tersedia)."""
+    __tablename__ = "invoices"
+    id = Column(Integer, primary_key=True)
+    contract_id = Column(Integer, ForeignKey("contracts.id", ondelete="CASCADE"), nullable=False, index=True)
+    number = Column(String(64), default="", nullable=False)
+    amount = Column(Float, default=0, nullable=False)
+    currency = Column(String(8), default="IDR", nullable=False)
+    status = Column(String(16), default="draft", nullable=False, index=True)
+    due_date = Column(Date, nullable=True)
+    issued_at = Column(DateTime, nullable=True)
+    paid_at = Column(DateTime, nullable=True)
+    notes = Column(Text, default="", nullable=False)
+
+    contract = relationship("Contract", back_populates="invoices")
 
 
 class DashboardView(Base):

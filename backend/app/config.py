@@ -50,6 +50,8 @@ class Settings:
         self.max_failed_logins = int(os.getenv("MAX_FAILED_LOGINS", "5"))
         self.lock_minutes = int(os.getenv("LOCK_MINUTES", "15"))
         self.login_rate_per_min = int(os.getenv("LOGIN_RATE_PER_MIN", "20"))
+        # SSRF guard webhook: izinkan host privat/loopback hanya untuk lingkungan uji
+        self.webhook_allow_private = os.getenv("WEBHOOK_ALLOW_PRIVATE", "0") == "1"
         self.enable_docs = os.getenv("ENABLE_DOCS", "0") == "1"
         (self.data_dir / "evidence").mkdir(parents=True, exist_ok=True)
 

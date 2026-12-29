@@ -45,6 +45,7 @@ def eng_out(e: Engagement) -> dict:
             },
         },         "status": e.status,
         "brand_name": e.brand_name, "brand_color": e.brand_color, "brand_logo": e.brand_logo,
+        "classification": e.classification,
         "in_window": e.start_date <= today <= e.end_date,
         "members": [{"id": m.id, "username": m.username, "full_name": m.full_name} for m in e.members],
         "finding_count": total,

@@ -2080,3 +2080,56 @@ class WebhookUpdate(BaseModel):
     secret: str | None = Field(default=None, max_length=500)
     events: list[str] | None = Field(default=None, max_length=20)
     active: bool | None = None
+
+
+# ---------- Tahap 11: Klasifikasi & komersial ----------
+
+class ClassificationIn(BaseModel):
+    classification: Literal["public", "internal", "confidential", "restricted"]
+
+
+class ContractMilestoneIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    amount: float = Field(ge=0)
+    due_date: date | None = None
+    status: Literal["pending", "completed", "invoiced"] = "pending"
+
+
+class ContractIn(BaseModel):
+    engagement_id: int
+    client_name: str = Field(default="", max_length=200)
+    value: float = Field(default=0, ge=0)
+    currency: str = Field(default="IDR", max_length=8)
+    billing_model: Literal["fixed_price", "t_m", "milestone"] = "fixed_price"
+    rate_card: float | None = Field(default=None, ge=0)
+    start_date: date | None = None
+    end_date: date | None = None
+    status: Literal["draft", "active", "completed", "cancelled"] = "active"
+    notes: str = Field(default="", max_length=20000)
+    milestones: list[ContractMilestoneIn] = Field(default_factory=list, max_length=50)
+
+
+class ContractUpdate(BaseModel):
+    client_name: str | None = Field(default=None, max_length=200)
+    value: float | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, max_length=8)
+    billing_model: Literal["fixed_price", "t_m", "milestone"] | None = None
+    rate_card: float | None = Field(default=None, ge=0)
+    start_date: date | None = None
+    end_date: date | None = None
+    status: Literal["draft", "active", "completed", "cancelled"] | None = None
+    notes: str | None = Field(default=None, max_length=20000)
+
+
+class InvoiceIn(BaseModel):
+    number: str = Field(default="", max_length=64)
+    amount: float = Field(gt=0)
+    currency: str = Field(default="IDR", max_length=8)
+    due_date: date | None = None
+    notes: str = Field(default="", max_length=20000)
+
+
+class InvoiceUpdate(BaseModel):
+    status: Literal["draft", "sent", "paid", "cancelled"] | None = None
+    due_date: date | None = None
+    notes: str | None = Field(default=None, max_length=20000)

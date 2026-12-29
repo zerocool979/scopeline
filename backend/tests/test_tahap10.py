@@ -10,9 +10,18 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import pytest
+
+from app.config import settings
 from conftest import mk_engagement
 
 VEC = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:N"
+
+
+@pytest.fixture(autouse=True)
+def allow_private_webhooks(monkeypatch):
+    """Mock server test berjalan di loopback — izinkan untuk lingkungan uji."""
+    monkeypatch.setattr(settings, "webhook_allow_private", True)
 
 
 def _mk_finding(client, tokens, eid, title, severity_vector=VEC, **extra):
@@ -313,3 +322,12 @@ def test_scanner_import_creates_draft_findings(client, tokens):
     r = client.post(f"/api/engagements/{eid}/findings/import-scanner", headers=tokens["writer"],
                     files={"file": ("x.jsonl", b"{}")})
     assert r.status_code == 403
+
+
+def test_webhook_ssrf_guard_blocks_internal(client, tokens, monkeypatch):
+    monkeypatch.setattr(settings, "webhook_allow_private", False)
+    for url in ("http://localhost:9000/hook", "http://127.0.0.1:9000/hook",
+                "http://169.254.169.254/latest/meta-data", "http://10.0.0.5/hook"):
+        r = client.post("/api/automation/webhooks", headers=tokens["lead"],
+                        json={"url": url, "events": ["finding.created"]})
+        assert r.status_code == 422, f"{url} harus ditolak SSRF guard"

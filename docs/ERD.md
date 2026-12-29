@@ -14,6 +14,8 @@ erDiagram
         string entity
         int entity_id
         string detail
+        string prev_entry_hash
+        string entry_hash
     }
     skills {
         int id PK
@@ -78,6 +80,7 @@ erDiagram
         string brand_name
         string brand_color
         string brand_logo
+        string classification
         int created_by_id FK
         datetime created_at
     }
@@ -316,6 +319,22 @@ erDiagram
         bool resolved
         int resolved_by_id FK
         datetime edited_at
+        datetime created_at
+        datetime updated_at
+    }
+    contracts {
+        int id PK
+        int engagement_id FK
+        string client_name
+        float value
+        string currency
+        string billing_model
+        float rate_card
+        date start_date
+        date end_date
+        string status
+        text notes
+        int created_by_id FK
         datetime created_at
         datetime updated_at
     }
@@ -752,6 +771,14 @@ erDiagram
         datetime edited_at
         datetime created_at
     }
+    contract_milestones {
+        int id PK
+        int contract_id FK
+        string name
+        float amount
+        date due_date
+        string status
+    }
     finding_acknowledgments {
         int id PK
         int finding_id FK
@@ -788,6 +815,18 @@ erDiagram
         int scope_asset_id FK
         int created_by_id FK
         datetime created_at
+    }
+    invoices {
+        int id PK
+        int contract_id FK
+        string number
+        float amount
+        string currency
+        string status
+        date due_date
+        datetime issued_at
+        datetime paid_at
+        text notes
     }
     note_versions {
         int id PK
@@ -1029,6 +1068,8 @@ erDiagram
     comments ||--o{ comments : "parent_id -> comments.id"
     users ||--o{ comments : "author_id -> users.id"
     users ||--o{ comments : "resolved_by_id -> users.id"
+    engagements ||--o{ contracts : "engagement_id -> engagements.id"
+    users ||--o{ contracts : "created_by_id -> users.id"
     users ||--o{ dashboard_views : "user_id -> users.id"
     engagements ||--o{ dashboard_views : "engagement_id -> engagements.id"
     engagements ||--o{ decision_logs : "engagement_id -> engagements.id"
@@ -1104,6 +1145,7 @@ erDiagram
     findings ||--o{ assets : "linked_finding_id -> findings.id"
     channels ||--o{ chat_messages : "channel_id -> channels.id"
     users ||--o{ chat_messages : "author_id -> users.id"
+    contracts ||--o{ contract_milestones : "contract_id -> contracts.id"
     findings ||--o{ finding_acknowledgments : "finding_id -> findings.id"
     client_portal_tokens ||--o{ finding_acknowledgments : "portal_token_id -> client_portal_tokens.id"
     findings ||--o{ finding_duplicates : "finding_id -> findings.id"
@@ -1115,6 +1157,7 @@ erDiagram
     findings ||--o{ finding_target_assets : "finding_id -> findings.id"
     scope_assets ||--o{ finding_target_assets : "scope_asset_id -> scope_assets.id"
     users ||--o{ finding_target_assets : "created_by_id -> users.id"
+    contracts ||--o{ invoices : "contract_id -> contracts.id"
     notes ||--o{ note_versions : "note_id -> notes.id"
     users ||--o{ note_versions : "edited_by_id -> users.id"
     findings ||--o{ retests : "finding_id -> findings.id"

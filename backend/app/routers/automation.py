@@ -137,6 +137,32 @@ def list_webhooks(db: Session = Depends(get_db), user: User = Depends(require_ro
     return [_webhook_out(wh) for wh in rows]
 
 
+def _assert_public_url(url: str) -> None:
+    """SSRF guard: tolak URL yang mengarah ke host internal/loopback/metadata."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    from ..config import settings
+
+    if settings.webhook_allow_private:
+        return  # mode uji/integrasi lokal
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    if host in ("localhost", "") or host.endswith(".local") or host.endswith(".internal"):
+        raise HTTPException(422, "URL webhook tidak boleh mengarah ke host internal")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+    except OSError as exc:
+        raise HTTPException(422, f"Host webhook tidak dapat diresolusi: {exc}")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            raise HTTPException(422,
+                                "URL webhook tidak boleh mengarah ke alamat internal "
+                                "(proteksi SSRF)")
+
+
 @router.post("/webhooks", status_code=201)
 def create_webhook(data: WebhookCreate, db: Session = Depends(get_db),
                    user: User = Depends(require_roles("lead", "admin"))):
@@ -145,6 +171,7 @@ def create_webhook(data: WebhookCreate, db: Session = Depends(get_db),
     url = data.url.strip()
     if not url.startswith(("http://", "https://")):
         raise HTTPException(422, "URL webhook harus http(s)")
+    _assert_public_url(url)
     events = [e for e in (data.events or []) if e in WEBHOOK_EVENTS]
     unknown = [e for e in (data.events or []) if e not in WEBHOOK_EVENTS]
     if unknown:
