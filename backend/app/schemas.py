@@ -1788,3 +1788,135 @@ class RegressionCheckOut(BaseModel):
     notes: str
     created_at: datetime
     updated_at: datetime | None = None
+
+
+# ---------- Tahap 6: Tracker & Sumber Daya ----------
+
+class BurndownPoint(BaseModel):
+    date: date
+    remaining: int
+    completed: int
+    ideal: float
+
+
+class BurndownOut(BaseModel):
+    engagement_id: int
+    days: int
+    total_tickets: int
+    points: list[BurndownPoint]
+
+
+class VelocityWeek(BaseModel):
+    week_start: date
+    week_end: date
+    completed: int
+
+
+class VelocityOut(BaseModel):
+    engagement_id: int
+    weeks: int
+    total_completed: int
+    average_per_week: float
+    items: list[VelocityWeek]
+
+
+class RiskRadarDimension(BaseModel):
+    name: str
+    score: int
+    level: str
+    detail: str
+
+
+class RiskRadarOut(BaseModel):
+    engagement_id: int
+    overall_score: int
+    level: str
+    dimensions: list[RiskRadarDimension]
+
+
+class WeeklyWorkloadWeek(BaseModel):
+    week_start: date
+    week_end: date
+    allocated_pct: int
+    assignments: int
+    over_allocated: bool
+
+
+class WeeklyWorkloadUser(BaseModel):
+    user_id: int
+    user_name: str
+    user_role: str
+    max_allocated_pct: int
+    unavailability_days: int
+    weeks: list[WeeklyWorkloadWeek]
+
+
+class WeeklyWorkloadOut(BaseModel):
+    engagement_id: int
+    weeks: int
+    entries: list[WeeklyWorkloadUser]
+
+
+class SkillMatchEntry(BaseModel):
+    user_id: int
+    user_name: str
+    user_role: str
+    score: int
+    matched_skills: list[str]
+    current_load_pct: int
+    available: bool
+
+
+class SkillMatchOut(BaseModel):
+    engagement_id: int | None
+    skill_ids: list[int]
+    entries: list[SkillMatchEntry]
+
+
+class OnCallShiftIn(BaseModel):
+    user_id: int
+    role_label: str = Field(default="", max_length=64)
+    start_at: str
+    end_at: str | None = None
+    note: str = Field(default="", max_length=10000)
+
+
+class OnCallShiftUpdate(BaseModel):
+    user_id: int | None = None
+    role_label: str | None = Field(default=None, max_length=64)
+    start_at: str | None = None
+    end_at: str | None = None
+    note: str | None = Field(default=None, max_length=10000)
+
+
+class OnCallShiftOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    engagement_id: int
+    user_id: int
+    user_name: str | None = None
+    role_label: str
+    start_at: datetime
+    end_at: datetime | None
+    note: str
+    created_by_id: int | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AssignmentHistoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    engagement_id: int
+    assignment_id: int
+    assignable_type: str
+    assignable_id: int
+    action: str
+    from_assignee_id: int | None
+    from_assignee: str | None = None
+    to_assignee_id: int | None
+    to_assignee: str | None = None
+    actor_id: int | None
+    actor: str | None = None
+    handover_note: str
+    created_at: datetime

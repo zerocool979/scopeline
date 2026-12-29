@@ -14,6 +14,7 @@ from ..deps import (
 )
 from ..models import (
     ApprovalDelegation,
+    Assignment,
     Engagement,
     Skill,
     Substitution,
@@ -26,6 +27,8 @@ from ..schemas import (
     ApprovalDelegationOut,
     ApprovalDelegationUpdate,
     SkillIn,
+    SkillMatchEntry,
+    SkillMatchOut,
     SkillOut,
     SkillUpdate,
     SubstitutionIn,
@@ -159,6 +162,68 @@ def delete_user_skill(us_id: int, db: Session = Depends(get_db), user: User = De
     audit.log(db, user, "user_skill_deleted", "user_skill", us_id, "")
     db.commit()
     return None
+
+
+@router.get("/match", response_model=SkillMatchOut)
+def match_skills(
+    engagement_id: int | None = Query(None),
+    skill_ids: str | None = Query(None),
+    limit: int = Query(10, ge=1, le=50),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    wanted: list[int] = []
+    if skill_ids:
+        try:
+            wanted = [int(x) for x in skill_ids.split(",") if x.strip()]
+        except ValueError:
+            raise HTTPException(422, "skill_ids harus berupa daftar angka dipisah koma")
+    if engagement_id is not None:
+        load_engagement(db, user, engagement_id)
+    weight = {"beginner": 1, "intermediate": 2, "expert": 3}
+    skill_names = {s.id: s.name for s in db.query(Skill).all()}
+    users = (
+        db.query(User)
+        .filter(User.is_active.is_(True), User.role.in_(("tester", "lead", "reviewer")))
+        .all()
+    )
+    user_skills = db.query(UserSkill).all()
+    by_user: dict[int, list[UserSkill]] = {}
+    for us in user_skills:
+        by_user.setdefault(us.user_id, []).append(us)
+    load_q = db.query(Assignment)
+    if engagement_id is not None:
+        load_q = load_q.filter(Assignment.engagement_id == engagement_id)
+    loads: dict[int, int] = {}
+    for a in load_q.all():
+        loads[a.assignee_id] = loads.get(a.assignee_id, 0) + a.capacity_pct
+
+    entries: list[SkillMatchEntry] = []
+    for u in users:
+        mine = by_user.get(u.id, [])
+        if wanted:
+            relevant = [us for us in mine if us.skill_id in wanted]
+            score = sum(weight.get(us.proficiency, 1) for us in relevant)
+        else:
+            relevant = mine
+            score = sum(weight.get(us.proficiency, 1) for us in mine)
+        matched = [skill_names.get(us.skill_id, f"skill#{us.skill_id}") for us in relevant]
+        pct = loads.get(u.id, 0)
+        entries.append(SkillMatchEntry(
+            user_id=u.id,
+            user_name=u.username,
+            user_role=u.role,
+            score=score,
+            matched_skills=matched,
+            current_load_pct=pct,
+            available=pct <= 100,
+        ))
+    entries.sort(key=lambda e: (-e.score, e.current_load_pct, e.user_name))
+    return SkillMatchOut(
+        engagement_id=engagement_id,
+        skill_ids=wanted,
+        entries=entries[:limit],
+    )
 
 
 @router.get("/{sid}", response_model=SkillOut)

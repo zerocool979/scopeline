@@ -774,3 +774,21 @@ textarea.mono { font-size: .82rem; line-height: 1.55; min-height: 20rem; }
 .chat-message-meta { font-size: .78rem; color: var(--mute); margin-bottom: .2rem; display: flex; justify-content: space-between; gap: .5rem; }
 .chat-message-body { white-space: pre-wrap; }
 @media (max-width: 760px) { .chat-layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Program, Tracker, Kanban & Sumber Daya ---------- */
+.kanban { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; align-items: start; margin-bottom: 1rem; }
+.kanban-col { background: var(--color-panel); border: 1px solid var(--color-line); border-radius: var(--radius); padding: .75rem; display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+.kanban-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-bottom: .5rem; border-bottom: 1px solid var(--color-line); }
+.board-ticket { background: var(--color-panel2); border: 1px solid var(--color-line); border-radius: calc(var(--radius) - 4px); padding: .6rem .7rem; display: flex; flex-direction: column; gap: .45rem; font-size: .9rem; }
+.board-ticket .between { margin-bottom: 0; }
+.board-ticket .actions { margin-top: 0; }
+.board-ticket select, .board-ticket button { min-height: 38px; }
+.program-row:hover, .milestone-row:hover, .resource-row:hover { background: var(--surface-soft); }
+.program-row .actions, .milestone-row .actions, .resource-row .actions { margin-top: 0; }
+.radar-row { padding: .6rem 0; border-bottom: 1px solid var(--color-line); }
+.radar-row:last-child { border-bottom: 0; }
+.radar-row progress { max-width: none; display: block; margin: .35rem 0; }
+progress { width: 100%; max-width: 8rem; height: 8px; border: 0; border-radius: 999px; appearance: none; -webkit-appearance: none; background: var(--color-panel3); overflow: hidden; vertical-align: middle; }
+progress::-webkit-progress-bar { background: var(--color-panel3); border-radius: 999px; }
+progress::-webkit-progress-value { background: var(--color-lime); border-radius: 999px; }
+progress::-moz-progress-bar { background: var(--color-lime); border-radius: 999px; }

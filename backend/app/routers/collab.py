@@ -17,6 +17,8 @@ from ..models import (
     TICKET_STATUS,
     TICKET_TYPES,
     Assignment,
+    AssignmentHistory,
+    BoardColumn,
     Comment,
     Evidence,
     Finding,
@@ -26,6 +28,7 @@ from ..models import (
     utcnow,
 )
 from ..notifications import engagement_recipients, notify, notify_many, notify_mentions
+from ..schemas import AssignmentHistoryOut
 
 router = APIRouter(prefix="/api", tags=["collaboration"])
 
@@ -393,6 +396,8 @@ def set_ticket_status(tid: int, data: TicketStatusIn, db: Session = Depends(get_
     e = load_engagement(db, user, t.engagement_id)
     _enum(data.status, TICKET_STATUS, "Status tiket")
     old = t.status
+    if data.status != old:
+        _check_wip_limit(db, e.id, data.status, exclude_ticket_id=t.id)
     t.status = data.status
     t.closed_at = utcnow() if data.status in ("done", "cancelled") else None
     record_ticket_status_change(db, t, data.status)
@@ -448,6 +453,69 @@ def list_my_assignments(db: Session = Depends(get_db), user: User = Depends(curr
     return [_assignment_out(a) for a in rows]
 
 
+def _record_assignment_history(db: Session, a: Assignment, action: str, actor: User,
+                               from_assignee_id: int | None = None,
+                               to_assignee_id: int | None = None) -> None:
+    db.add(AssignmentHistory(
+        engagement_id=a.engagement_id,
+        assignment_id=a.id,
+        assignable_type=a.assignable_type,
+        assignable_id=a.assignable_id,
+        action=action,
+        from_assignee_id=from_assignee_id,
+        to_assignee_id=to_assignee_id,
+        actor_id=actor.id,
+        handover_note=a.handover_note or "",
+    ))
+
+
+def _check_wip_limit(db: Session, eid: int, status: str, exclude_ticket_id: int | None = None) -> None:
+    col = db.query(BoardColumn).filter(
+        BoardColumn.engagement_id == eid, BoardColumn.status == status, BoardColumn.wip_limit > 0
+    ).first()
+    if not col:
+        return
+    q = db.query(func.count(Ticket.id)).filter(Ticket.engagement_id == eid, Ticket.status == status)
+    if exclude_ticket_id is not None:
+        q = q.filter(Ticket.id != exclude_ticket_id)
+    if q.scalar() >= col.wip_limit:
+        raise HTTPException(409, f"Batas WIP kolom {col.name} ({col.wip_limit}) tercapai")
+
+
+@router.get("/engagements/{eid}/assignments/history", response_model=list[AssignmentHistoryOut])
+def list_assignment_history(
+    eid: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    assignment_id: int | None = Query(None),
+    assignable_type: str | None = Query(None),
+    assignable_id: int | None = Query(None),
+):
+    load_engagement(db, user, eid)
+    q = db.query(AssignmentHistory).filter(AssignmentHistory.engagement_id == eid)
+    if assignment_id is not None:
+        q = q.filter(AssignmentHistory.assignment_id == assignment_id)
+    if assignable_type:
+        q = q.filter(AssignmentHistory.assignable_type == assignable_type)
+    if assignable_id is not None:
+        q = q.filter(AssignmentHistory.assignable_id == assignable_id)
+    out = []
+    for h in q.order_by(AssignmentHistory.created_at.desc(), AssignmentHistory.id.desc()).all():
+        out.append(AssignmentHistoryOut(
+            id=h.id, engagement_id=h.engagement_id, assignment_id=h.assignment_id,
+            assignable_type=h.assignable_type, assignable_id=h.assignable_id, action=h.action,
+            from_assignee_id=h.from_assignee_id,
+            from_assignee=h.from_assignee.username if h.from_assignee else None,
+            to_assignee_id=h.to_assignee_id,
+            to_assignee=h.to_assignee.username if h.to_assignee else None,
+            actor_id=h.actor_id,
+            actor=h.actor.username if h.actor else None,
+            handover_note=h.handover_note,
+            created_at=h.created_at,
+        ))
+    return out
+
+
 @router.post("/engagements/{eid}/assignments", status_code=201)
 def create_assignment(eid: int, data: AssignmentIn, db: Session = Depends(get_db),
                       user: User = Depends(require_roles("lead", "reviewer", "tester"))):
@@ -470,6 +538,7 @@ def create_assignment(eid: int, data: AssignmentIn, db: Session = Depends(get_db
                    status="assigned", capacity_pct=data.capacity_pct, due_date=data.due_date)
     db.add(a)
     db.flush()
+    _record_assignment_history(db, a, "created", user, to_assignee_id=a.assignee_id)
     notify(db, a.assignee_id, "assignment", f"Penugasan baru: {data.assignable_type}#{data.assignable_id}",
            f"Ditugaskan oleh {user.username}", data.assignable_type, data.assignable_id,
            _link_for(data.assignable_type, data.assignable_id, eid), user.id)
@@ -508,6 +577,13 @@ def update_assignment(aid: int, data: AssignmentUpdate, db: Session = Depends(ge
                f"Penugasan {a.status}: {a.assignable_type}#{a.assignable_id}",
                a.handover_note or "", a.assignable_type, a.assignable_id,
                _link_for(a.assignable_type, a.assignable_id, e.id), user.id)
+    if changes:
+        reassigned = "assignee_id" in changes and changes["assignee_id"] != old_assignee
+        _record_assignment_history(
+            db, a, "reassigned" if reassigned else "updated", user,
+            from_assignee_id=old_assignee if reassigned else None,
+            to_assignee_id=a.assignee_id if reassigned else None,
+        )
     audit.log(db, user, "assignment_updated", "assignment", a.id, ", ".join(changes))
     db.commit()
     return _assignment_out(a)
@@ -522,6 +598,7 @@ def delete_assignment(aid: int, db: Session = Depends(get_db), user: User = Depe
     load_engagement(db, user, a.engagement_id)
     if user.role != "lead" and user.id != a.delegated_by_id:
         raise HTTPException(403, "Hanya Project Manager atau pendelegasi yang dapat menghapus penugasan")
+    _record_assignment_history(db, a, "deleted", user, from_assignee_id=a.assignee_id)
     audit.log(db, user, "assignment_deleted", "assignment", a.id)
     db.delete(a)
     db.commit()

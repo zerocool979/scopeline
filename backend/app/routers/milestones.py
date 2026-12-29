@@ -83,6 +83,8 @@ def update_milestone(
     if not m or m.engagement_id != eid:
         raise HTTPException(404, "Milestone tidak ditemukan")
     changes = data.model_dump(exclude_unset=True)
+    if changes.get("status") == "completed" and m.gate_required and not m.gate_approved:
+        raise HTTPException(409, "Gate milestone belum disetujui")
     for field, value in changes.items():
         if value is not None:
             setattr(m, field, value)

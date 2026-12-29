@@ -189,6 +189,19 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+    assignment_histories {
+        int id PK
+        int engagement_id FK
+        int assignment_id
+        string assignable_type
+        int assignable_id
+        string action
+        int from_assignee_id FK
+        int to_assignee_id FK
+        int actor_id FK
+        text handover_note
+        datetime created_at
+    }
     assignments {
         int id PK
         int engagement_id FK
@@ -441,6 +454,18 @@ erDiagram
         datetime escalated_at
         datetime resolved_at
         datetime created_at
+    }
+    oncall_shifts {
+        int id PK
+        int engagement_id FK
+        int user_id FK
+        string role_label
+        datetime start_at
+        datetime end_at
+        text note
+        int created_by_id FK
+        datetime created_at
+        datetime updated_at
     }
     report_approvals {
         int id PK
@@ -859,6 +884,10 @@ erDiagram
     users ||--o{ approval_delegations : "delegator_id -> users.id"
     users ||--o{ approval_delegations : "delegatee_id -> users.id"
     users ||--o{ approval_delegations : "created_by_id -> users.id"
+    engagements ||--o{ assignment_histories : "engagement_id -> engagements.id"
+    users ||--o{ assignment_histories : "from_assignee_id -> users.id"
+    users ||--o{ assignment_histories : "to_assignee_id -> users.id"
+    users ||--o{ assignment_histories : "actor_id -> users.id"
     engagements ||--o{ assignments : "engagement_id -> engagements.id"
     users ||--o{ assignments : "assignee_id -> users.id"
     users ||--o{ assignments : "reviewer_id -> users.id"
@@ -904,6 +933,9 @@ erDiagram
     notifications ||--o{ notification_deliveries : "notification_id -> notifications.id"
     users ||--o{ notification_deliveries : "user_id -> users.id"
     notifications ||--o{ notification_escalations : "notification_id -> notifications.id"
+    engagements ||--o{ oncall_shifts : "engagement_id -> engagements.id"
+    users ||--o{ oncall_shifts : "user_id -> users.id"
+    users ||--o{ oncall_shifts : "created_by_id -> users.id"
     engagements ||--o{ report_approvals : "engagement_id -> engagements.id"
     users ||--o{ report_approvals : "approved_by_id -> users.id"
     engagements ||--o{ report_sections : "report_id -> engagements.id"

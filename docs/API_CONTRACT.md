@@ -67,6 +67,7 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | PATCH | `/api/engagements/{eid}/assets/{aid}` | `assets.update_asset` | assets | AssetOut |
 | GET | `/api/engagements/{eid}/assignments` | `collab.list_assignments` | collaboration | - |
 | POST | `/api/engagements/{eid}/assignments` | `collab.create_assignment` | collaboration | - |
+| GET | `/api/engagements/{eid}/assignments/history` | `collab.list_assignment_history` | collaboration | list |
 | GET | `/api/engagements/{eid}/auto-bot-notifications` | `auto_bot_notification.list_auto_bot_notifications` | auto_bot_notification | list |
 | POST | `/api/engagements/{eid}/auto-bot-notifications` | `auto_bot_notification.create_auto_bot_notification` | auto_bot_notification | AutoBotNotificationOut |
 | DELETE | `/api/engagements/{eid}/auto-bot-notifications/{n_id}` | `auto_bot_notification.delete_auto_bot_notification` | auto_bot_notification | - |
@@ -76,6 +77,7 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | DELETE | `/api/engagements/{eid}/board-columns/{cid}` | `board_columns.delete_board_column` | board_columns | - |
 | PATCH | `/api/engagements/{eid}/board-columns/{cid}` | `board_columns.update_board_column` | board_columns | BoardColumnOut |
 | GET | `/api/engagements/{eid}/board-columns/{cid}/tickets` | `board_columns.get_column_tickets` | board_columns | - |
+| GET | `/api/engagements/{eid}/burndown` | `tracker.get_burndown` | tracker | BurndownOut |
 | GET | `/api/engagements/{eid}/change-requests` | `change_requests.list_change_requests` | change_requests | list |
 | POST | `/api/engagements/{eid}/change-requests` | `change_requests.create_change_request` | change_requests | ChangeRequestOut |
 | PATCH | `/api/engagements/{eid}/change-requests/{cid}` | `change_requests.update_change_request` | change_requests | ChangeRequestOut |
@@ -151,10 +153,16 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | POST | `/api/engagements/{eid}/moms/{mid}/sign` | `action_items.sign_mom` | action_items, decision_log, review | MoMOut |
 | GET | `/api/engagements/{eid}/notes` | `notes.list_notes` | notes | - |
 | POST | `/api/engagements/{eid}/notes` | `notes.create_personal_note` | notes | - |
+| GET | `/api/engagements/{eid}/oncall` | `oncall.list_oncall` | oncall | list |
+| POST | `/api/engagements/{eid}/oncall` | `oncall.create_oncall` | oncall | OnCallShiftOut |
+| GET | `/api/engagements/{eid}/oncall/current` | `oncall.current_oncall` | oncall | list |
+| DELETE | `/api/engagements/{eid}/oncall/{sid}` | `oncall.delete_oncall` | oncall | - |
+| PATCH | `/api/engagements/{eid}/oncall/{sid}` | `oncall.update_oncall` | oncall | OnCallShiftOut |
 | GET | `/api/engagements/{eid}/rag` | `rag_health.get_rag_status` | rag_health | RAGStatusOut |
 | GET | `/api/engagements/{eid}/rag/all` | `rag_health.get_all_rag_status` | rag_health | list |
 | GET | `/api/engagements/{eid}/rag/executive-summary` | `rag_health.get_executive_summary` | rag_health, executive_summary | ExecutiveSummaryOut |
 | GET | `/api/engagements/{eid}/rag/health-score` | `rag_health.get_health_score` | rag_health | dict |
+| GET | `/api/engagements/{eid}/rag/risk-radar` | `rag_health.get_risk_radar` | rag_health | RiskRadarOut |
 | GET | `/api/engagements/{eid}/regression-checks` | `regression_checks.list_regression_checks` | regression_checks | list |
 | POST | `/api/engagements/{eid}/regression-checks` | `regression_checks.create_regression_check` | regression_checks | RegressionCheckOut |
 | DELETE | `/api/engagements/{eid}/regression-checks/{rc_id}` | `regression_checks.delete_regression_check` | regression_checks | - |
@@ -241,8 +249,10 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | GET | `/api/engagements/{eid}/tickets` | `collab.list_tickets` | collaboration | - |
 | POST | `/api/engagements/{eid}/tickets` | `collab.create_ticket` | collaboration | - |
 | POST | `/api/engagements/{eid}/tickets/bulk` | `bulk_actions.bulk_action` | bulk_actions | BulkTicketResult |
+| GET | `/api/engagements/{eid}/velocity` | `tracker.get_velocity` | tracker | VelocityOut |
 | GET | `/api/engagements/{eid}/workload` | `workload.get_workload_matrix` | workload | WorkloadMatrixOut |
 | GET | `/api/engagements/{eid}/workload-calendar` | `availability.get_workload_calendar` | availability | dict |
+| GET | `/api/engagements/{eid}/workload/weekly` | `workload.get_weekly_workload` | workload | WeeklyWorkloadOut |
 | GET | `/api/engagements/{eid}/worklogs` | `worklog.list_worklogs` | worklogs | list |
 | POST | `/api/engagements/{eid}/worklogs` | `worklog.create_worklog` | worklogs | WorklogOut |
 | GET | `/api/engagements/{eid}/worklogs/summary` | `worklog.worklog_summary` | worklogs | dict |
@@ -320,6 +330,7 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | GET | `/api/security/compliance` | `security_compliance.get_compliance` | security | - |
 | GET | `/api/skills` | `skills.list_skills` | skills | list |
 | POST | `/api/skills` | `skills.create_skill` | skills | SkillOut |
+| GET | `/api/skills/match` | `skills.match_skills` | skills | SkillMatchOut |
 | GET | `/api/skills/users` | `skills.list_user_skills` | skills | list |
 | POST | `/api/skills/users` | `skills.create_user_skill` | skills | UserSkillOut |
 | DELETE | `/api/skills/users/{us_id}` | `skills.delete_user_skill` | skills | - |

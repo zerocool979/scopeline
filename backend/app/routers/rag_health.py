@@ -13,8 +13,10 @@ from ..deps import (
     require_roles,
 )
 from ..models import (
+    Assignment,
     Engagement,
     Finding,
+    Milestone,
     Notification,
     Ticket,
     User,
@@ -23,6 +25,8 @@ from ..models import (
 from ..schemas import (
     ExecutiveSummaryOut,
     RAGStatusOut,
+    RiskRadarDimension,
+    RiskRadarOut,
 )
 
 router = APIRouter(prefix="/api/engagements/{eid}/rag", tags=["rag_health"])
@@ -161,3 +165,58 @@ def get_executive_summary(
         pending_approvals=pending_approvals,
         engagements=[rag],
     )
+
+
+def _level(score: int) -> str:
+    if score >= 80:
+        return "green"
+    if score >= 50:
+        return "amber"
+    return "red"
+
+
+@router.get("/risk-radar", response_model=RiskRadarOut)
+def get_risk_radar(
+    eid: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    """Risk radar lima dimensi: jadwal, kualitas, kesiapan, sumber daya, tata kelola."""
+    e = load_engagement(db, user, eid)
+    today = date.today()
+    rag = _compute_rag(db, e)
+    findings = db.query(Finding).filter(Finding.engagement_id == e.id).all()
+    milestones = db.query(Milestone).filter(Milestone.engagement_id == e.id).all()
+    assignments = db.query(Assignment).filter(Assignment.engagement_id == e.id).all()
+
+    overdue_ms = [m for m in milestones if m.end_date < today and m.status not in ("completed", "cancelled")]
+    schedule_score = max(0, 100 - rag.overdue_count * 15 - len(overdue_ms) * 10)
+    schedule_detail = f"{rag.overdue_count} tiket terlambat, {len(overdue_ms)} milestone lewat tenggat"
+
+    critical_open = [f for f in findings if f.severity == "critical" and f.status == "open"]
+    high_open = [f for f in findings if f.severity == "high" and f.status == "open"]
+    quality_score = max(0, 100 - len(critical_open) * 25 - len(high_open) * 10)
+    quality_detail = f"{len(critical_open)} temuan kritis dan {len(high_open)} temuan tinggi terbuka"
+
+    readiness_score = rag.readiness_score
+    readiness_detail = f"Readiness score {readiness_score}%"
+
+    loads: dict[int, int] = {}
+    for a in assignments:
+        loads[a.assignee_id] = loads.get(a.assignee_id, 0) + a.capacity_pct
+    over = [uid for uid, pct in loads.items() if pct > 100]
+    resource_score = max(0, 100 - len(over) * 25)
+    resource_detail = f"{len(over)} anggota melebihi kapasitas 100%"
+
+    gov_score = max(0, 100 - rag.pending_approvals * 10)
+    gov_detail = f"{rag.pending_approvals} persetujuan tertunda"
+
+    dims = [
+        RiskRadarDimension(name="schedule", score=schedule_score, level=_level(schedule_score), detail=schedule_detail),
+        RiskRadarDimension(name="quality", score=quality_score, level=_level(quality_score), detail=quality_detail),
+        RiskRadarDimension(name="readiness", score=readiness_score, level=_level(readiness_score), detail=readiness_detail),
+        RiskRadarDimension(name="resource", score=resource_score, level=_level(resource_score), detail=resource_detail),
+        RiskRadarDimension(name="governance", score=gov_score, level=_level(gov_score), detail=gov_detail),
+    ]
+    overall = round(sum(d.score for d in dims) / len(dims))
+    return RiskRadarOut(engagement_id=e.id, overall_score=overall, level=_level(overall), dimensions=dims)

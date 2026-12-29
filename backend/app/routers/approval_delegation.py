@@ -52,7 +52,7 @@ def create_approval_delegation(
     user: User = Depends(require_roles("lead", "reviewer")),
 ):
     e = load_engagement(db, user, eid)
-    allowed_types = ("approval", "review", "all")
+    allowed_types = ("approval", "review", "all", "operational")
     if data.delegation_type not in allowed_types:
         raise HTTPException(422, "Tipe delegasi tidak valid")
     d = ApprovalDelegation(
@@ -100,6 +100,8 @@ def update_approval_delegation(
     if not d or d.engagement_id != eid:
         raise HTTPException(404, "Delegasi approval tidak ditemukan")
     changes = data.model_dump(exclude_unset=True)
+    if changes.get("delegation_type") is not None and changes["delegation_type"] not in ("approval", "review", "all", "operational"):
+        raise HTTPException(422, "Tipe delegasi tidak valid")
     for field, value in changes.items():
         if value is not None:
             if field in ("start_at", "end_at") and value:

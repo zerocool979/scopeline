@@ -49,7 +49,7 @@ def _init_default_columns(db: Session, eid: int, user: User):
             swimlane_asset=asset,
         )
         db.add(c)
-    db.flush()
+    db.commit()
 
 
 @router.get("", response_model=list[BoardColumnOut])

@@ -115,6 +115,7 @@ const ICONS = {
   acc: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8'],
   ticket: ['M3 7h18v13H3z', 'M8 7V4h8v3', 'M3 12h18', 'M9 16h6'],
   bell: ['M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9', 'M10 21h4'],
+  prog: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
 };
 function layout(active, ...content) {
   const link = (href, text, key, icon) => h('a', {href: '#/' + href, class: 'nav-item' + (active === key ? ' on' : '')},
@@ -134,7 +135,7 @@ function layout(active, ...content) {
         h('div', {}, h('div', {class: 'workspace-title'}, 'Ruang kerja pentest'),
           h('div', {class: 'workspace-sub'}, 'SCOPELINE · Manajemen engagement'))),
       h('div', {class: 'navigation'},
-        group('Utama', link('', 'Dasbor', 'dash', 'dash'), link('engagements', 'Engagement', 'eng', 'eng')),
+        group('Utama', link('', 'Dasbor', 'dash', 'dash'), link('engagements', 'Engagement', 'eng', 'eng'), link('programs', 'Program', 'prog', 'prog')),
         group('Tata kelola',
           ['lead', 'writer'].includes(state.user.role) && link('templates', 'Templat', 'tpl', 'tpl'),
           canSeeAudit() && link('audit', 'Log Audit', 'audit', 'audit'),
@@ -157,7 +158,7 @@ function layout(active, ...content) {
       h('header', {class: 'topbar'},
         h('div', {class: 'topbar-crumb'},
           h('span', {}, 'SCOPELINE'), h('span', {class: 'sep'}, '/'),
-          h('span', {class: 'crumb-active'}, ({dash: 'Dasbor', eng: 'Engagement', tpl: 'Templat', audit: 'Log Audit', users: 'Pengguna', acc: 'Akun', avail: 'Ketersediaan', tkt: 'Tiket', asn: 'Penugasan', ntf: 'Notifikasi'})[active] || 'Dasbor')),
+          h('span', {class: 'crumb-active'}, ({dash: 'Dasbor', eng: 'Engagement', prog: 'Program', tpl: 'Templat', audit: 'Log Audit', users: 'Pengguna', acc: 'Akun', avail: 'Ketersediaan', tkt: 'Tiket', asn: 'Penugasan', ntf: 'Notifikasi'})[active] || 'Dasbor')),
         h('div', {class: 'topbar-actions'},
           h('button', {type: 'button', class: 'topbar-bell', 'data-notif-badge': '0', 'aria-label': 'Notifikasi', onclick: toggleNotifications},
             h('span', {class: 'notif-icon'}, '🔔'), h('span', {class: 'notif-badge', hidden: true}, '0')),
@@ -491,6 +492,9 @@ async function viewEngagement(id) {
         h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/reviews`; }}, 'Review & Sign-off'),
         h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/scope-assets`; }}, 'Registri Aset Scope'),
         h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/chat`; }}, 'Chat Tim'),
+        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/tracker`; }}, 'Tracker & Milestone'),
+        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/board`; }}, 'Papan Kanban'),
+        h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/resources`; }}, 'Sumber Daya'),
         canManageMembers() && h('button', {class: 'sec', onclick: () => { location.hash = `#/engagements/${id}/workload-calendar`; }}, 'Kalender Beban'))),
     h('div', {class: 'card'}, h('div', {class: 'between'}, h('h2', {}, `Temuan (${findings.length})`),
       h('div', {class: 'actions'},
@@ -1544,6 +1548,218 @@ async function viewTicket(tid) {
   renderFindingComments(tid, eid, 'ticket', 'ticket-comment-area');
 }
 
+// ---------- program, tracker, board, resources ----------
+const RAGCLS = {green: 'low', amber: 'medium', red: 'critical'};
+const PROGSTAT = {planning: 'Perencanaan', active: 'Aktif', on_hold: 'Ditunda', completed: 'Selesai'};
+const DELTYPE = {approval: 'Approval', review: 'Review', all: 'Semua', operational: 'Operasional'};
+const PROF = {beginner: 'Pemula', intermediate: 'Menengah', expert: 'Ahli'};
+const pbar = (v, max = 100) => h('progress', {max: String(Math.max(1, max || 100)), value: String(Math.max(0, v || 0))});
+
+async function viewPrograms() {
+  const rows = await api('/programs');
+  const reload = () => viewPrograms().catch(x => toast(x.message, true));
+  const staff = isStaff();
+  let form = null;
+  if (staff) {
+    const name = h('input', {required: true, maxlength: '200'}), client = h('input', {required: true, maxlength: '200'});
+    const okr = h('input', {maxlength: '10000'}), budget = h('input', {type: 'number', min: '0', value: '0'});
+    const start = h('input', {type: 'date', required: true}), end = h('input', {type: 'date', required: true});
+    const status = h('select', {}, opts(PROGSTAT, 'planning'));
+    form = h('form', {class: 'card', onsubmit: act(async (ev) => {
+      ev.preventDefault();
+      await api('/programs', {method: 'POST', body: {name: name.value, client: client.value, okr: okr.value, budget: +budget.value || 0, start_date: start.value, end_date: end.value, status: status.value}});
+      toast('Program dibuat'); reload();
+    })}, h('h2', {}, 'Program baru'), h('div', {class: 'row'}, field('Nama', name), field('Klien', client), field('OKR', okr), field('Anggaran', budget), field('Mulai', start), field('Selesai', end), field('Status', status)),
+    h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Buat')));
+  }
+  mount(layout('prog', h('h1', {}, 'Program'), form,
+    h('div', {class: 'card'}, h('h2', {}, 'Daftar Program'), rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Nama', 'Klien', 'OKR', 'Anggaran', 'Periode', 'Status', 'Aksi'].map(x => h('th', {}, x)))),
+      h('tbody', {}, rows.map(p => h('tr', {class: 'program-row'}, h('td', {}, p.name), h('td', {}, p.client), h('td', {}, p.okr || '-'), h('td', {}, String(p.budget)),
+        h('td', {}, fmtDate(p.start_date) + ' – ' + fmtDate(p.end_date)), h('td', {}, h('span', {class: 'badge'}, PROGSTAT[p.status] || p.status)),
+        h('td', {}, staff ? h('div', {class: 'actions'}, h('button', {class: 'warn', onclick: act(async () => { await api(`/programs/${p.id}`, {method: 'DELETE'}); toast('Program dihapus'); reload(); })}, 'Hapus')) : '-'))))) : h('p', {class: 'muted'}, 'Belum ada program.'))));
+}
+
+async function viewTracker(eid) {
+  const [e, ms, bd, vel, radar, sum] = await Promise.all([
+    api('/engagements/' + eid), api(`/engagements/${eid}/milestones`), api(`/engagements/${eid}/burndown`),
+    api(`/engagements/${eid}/velocity`), api(`/engagements/${eid}/rag/risk-radar`), api(`/engagements/${eid}/rag/executive-summary`),
+  ]);
+  const reload = () => viewTracker(eid).catch(x => toast(x.message, true));
+  const staff = isStaff(), canGate = canManageMembers();
+  const MS = {pending: 'Tertunda', in_progress: 'Dikerjakan', completed: 'Selesai', at_risk: 'Berisiko'};
+  let form = null;
+  if (staff) {
+    const name = h('input', {required: true, maxlength: '200'}), phase = h('input', {required: true, maxlength: '32', value: 'Planning'});
+    const start = h('input', {type: 'date', required: true}), end = h('input', {type: 'date', required: true});
+    const gate = h('input', {type: 'checkbox', checked: true}), desc = h('input', {maxlength: '10000'});
+    form = h('form', {class: 'card', onsubmit: act(async (ev) => {
+      ev.preventDefault();
+      await api(`/engagements/${eid}/milestones`, {method: 'POST', body: {name: name.value, phase: phase.value, start_date: start.value, end_date: end.value, gate_required: gate.checked, description: desc.value}});
+      toast('Milestone dibuat'); reload();
+    })}, h('h2', {}, 'Milestone baru'), h('div', {class: 'row'}, field('Nama', name), field('Fase', phase), field('Mulai', start), field('Selesai', end), field('Deskripsi', desc)),
+    h('label', {}, gate, ' Wajib gate'), h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Tambah')));
+  }
+  const msActions = m => {
+    const btns = [];
+    if (staff && m.status !== 'completed') btns.push(h('button', {class: 'sec', onclick: act(async () => { await api(`/engagements/${eid}/milestones/${m.id}`, {method: 'PATCH', body: {status: 'completed'}}); toast('Milestone selesai'); reload(); })}, 'Selesaikan'));
+    if (canGate && m.gate_required && !m.gate_approved) btns.push(h('button', {class: 'prim', onclick: act(async () => { await api(`/engagements/${eid}/milestones/${m.id}/gate`, {method: 'POST', body: {approved: true}}); toast('Gate disetujui'); reload(); })}, 'Setujui gate'));
+    if (canGate && m.gate_required && m.gate_approved) btns.push(h('button', {class: 'warn', onclick: act(async () => { await api(`/engagements/${eid}/milestones/${m.id}/gate`, {method: 'POST', body: {approved: false}}); toast('Gate dicabut'); reload(); })}, 'Cabut gate'));
+    if (staff) btns.push(h('button', {class: 'warn', onclick: act(async () => { await api(`/engagements/${eid}/milestones/${m.id}`, {method: 'DELETE'}); toast('Milestone dihapus'); reload(); })}, 'Hapus'));
+    return btns.length ? h('div', {class: 'actions'}, btns) : '-';
+  };
+  const msCard = h('div', {class: 'card'}, h('h2', {}, 'Milestone'), ms.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Nama', 'Fase', 'Periode', 'Status', 'Gate', 'Aksi'].map(x => h('th', {}, x)))),
+    h('tbody', {}, ms.map(m => h('tr', {class: 'milestone-row'}, h('td', {}, m.name), h('td', {}, m.phase), h('td', {}, fmtDate(m.start_date) + ' – ' + fmtDate(m.end_date)),
+      h('td', {}, h('span', {class: 'badge ' + (m.status === 'completed' ? 'ok' : m.status === 'at_risk' ? 'warn' : 'none')}, MS[m.status] || m.status)),
+      h('td', {}, m.gate_required ? h('span', {class: 'badge ' + (m.gate_approved ? 'ok' : 'warn')}, m.gate_approved ? 'Disetujui' : 'Belum') : '-'),
+      h('td', {}, msActions(m)))))) : h('p', {class: 'muted'}, 'Belum ada milestone.'));
+  const bdCard = h('div', {class: 'card'}, h('h2', {}, 'Burndown'), h('p', {class: 'muted'}, `Total tiket: ${bd.total_tickets} · ${bd.days} hari`),
+    bd.points.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Tanggal', 'Sisa', 'Selesai', 'Ideal'].map(x => h('th', {}, x)))),
+      h('tbody', {}, bd.points.map(p => h('tr', {}, h('td', {}, fmtDate(p.date)), h('td', {}, String(p.remaining)), h('td', {}, String(p.completed)), h('td', {}, String(p.ideal)))))) : h('p', {class: 'muted'}, 'Belum ada data burndown.'));
+  const velCard = h('div', {class: 'card'}, h('h2', {}, 'Velocity'), h('p', {}, `Total selesai: ${vel.total_completed} · Rata-rata/minggu: ${vel.average_per_week}`),
+    vel.items.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Minggu', 'Selesai'].map(x => h('th', {}, x)))), h('tbody', {}, vel.items.map(w => h('tr', {}, h('td', {}, fmtDate(w.week_start) + ' – ' + fmtDate(w.week_end)), h('td', {}, String(w.completed)))))) : h('p', {class: 'muted'}, 'Belum ada data velocity.'));
+  const radarCard = h('div', {class: 'card'}, h('h2', {}, 'Risk Radar'), h('p', {}, h('b', {}, 'Skor keseluruhan: ' + radar.overall_score + ' '), h('span', {class: 'badge ' + (RAGCLS[radar.level] || 'none')}, radar.level)),
+    radar.dimensions.map(d => h('div', {class: 'radar-row'}, h('div', {class: 'between'}, h('b', {}, d.name), h('span', {class: 'badge ' + (RAGCLS[d.level] || 'none')}, d.level)), pbar(d.score, 100), h('p', {class: 'muted'}, `${d.score} — ${d.detail}`))));
+  const stat = (n, l) => h('div', {class: 'stat'}, h('b', {}, String(n)), h('span', {class: 'muted'}, ' ' + l));
+  const mine = (sum.engagements || []).find(g => g.engagement_id === eid);
+  const execCard = h('div', {class: 'card'}, h('h2', {}, 'Ringkasan Eksekutif'),
+    h('div', {class: 'row'}, stat(sum.active_engagements, 'engagement aktif'), stat(sum.total_findings, 'temuan'), stat(sum.open_findings, 'temuan terbuka'), stat(sum.critical_findings, 'temuan kritis'), stat(sum.retest_passed_count, 'retest lulus'), stat(sum.overdue_tickets, 'tiket terlambat'), stat(sum.pending_approvals, 'approval tertunda')),
+    mine && h('p', {}, 'RAG: ', h('span', {class: 'badge ' + (RAGCLS[mine.rag] || 'none')}, mine.rag), ` · Readiness ${mine.readiness_score}`),
+    mine && (mine.reasons || []).length ? h('ul', {}, mine.reasons.map(r => h('li', {}, r))) : h('p', {class: 'muted'}, 'Tidak ada alasan RAG.'));
+  mount(layout('eng', h('h1', {}, `${e.name} — Tracker & Milestone`), h('div', {class: 'actions'}, h('button', {class: 'sec', onclick: () => { location.hash = '#/engagements/' + eid; }}, '← Kembali')),
+    form, execCard, msCard, bdCard, velCard, radarCard));
+}
+
+async function viewBoard(eid) {
+  const [e, cols, tickets] = await Promise.all([api('/engagements/' + eid), api(`/engagements/${eid}/board-columns`), api(`/engagements/${eid}/tickets?limit=500`)]);
+  const reload = () => viewBoard(eid).catch(x => toast(x.message, true));
+  const staff = isStaff();
+  const cardFor = t => {
+    const to = h('select', {}, opts(TSTATUS, t.status));
+    return h('div', {class: 'board-ticket'}, h('div', {class: 'between'}, h('b', {}, t.code || ('#' + t.id)), sevBadge(t.priority)),
+      h('div', {}, t.title), h('div', {class: 'actions'}, to, h('button', {class: 'sec', onclick: act(async () => {
+        await api(`/tickets/${t.id}/status`, {method: 'POST', body: {status: to.value}}); toast('Status tiket diperbarui'); reload();
+      })}, 'Pindah')));
+  };
+  const board = h('div', {class: 'kanban'}, cols.map(c => {
+    const items = tickets.filter(t => t.status === c.status);
+    return h('div', {class: 'kanban-col'}, h('div', {class: 'kanban-head'}, h('b', {}, c.name), h('span', {class: 'badge ' + (c.wip_limit && items.length >= c.wip_limit ? 'warn' : 'none')}, items.length + (c.wip_limit ? '/' + c.wip_limit : ''))),
+      items.length ? items.map(cardFor) : h('p', {class: 'muted'}, 'Tidak ada tiket'));
+  }));
+  let colForm = null;
+  if (staff) {
+    const name = h('input', {required: true, maxlength: '64'}), status = h('select', {}, opts(TSTATUS, 'todo'));
+    const wip = h('input', {type: 'number', min: '0', value: '0'}), pos = h('input', {type: 'number', min: '0', value: String(cols.length)});
+    colForm = h('form', {class: 'card', onsubmit: act(async (ev) => {
+      ev.preventDefault();
+      await api(`/engagements/${eid}/board-columns`, {method: 'POST', body: {name: name.value, status: status.value, wip_limit: +wip.value || 0, position: +pos.value || 0}});
+      toast('Kolom ditambahkan'); reload();
+    })}, h('h2', {}, 'Kolom baru'), h('div', {class: 'row'}, field('Nama', name), field('Status', status), field('Batas WIP', wip), field('Posisi', pos)), h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Tambah')));
+  }
+  mount(layout('eng', h('h1', {}, `${e.name} — Papan Kanban`), h('div', {class: 'actions'}, h('button', {class: 'sec', onclick: () => { location.hash = '#/engagements/' + eid; }}, '← Kembali')), board, colForm));
+}
+
+async function viewResources(eid) {
+  const staff = isStaff(), canManage = canManageMembers();
+  const [e, weekly, skills, userSkills, match, shifts, history, delegations, rawUsers] = await Promise.all([
+    api('/engagements/' + eid), api(`/engagements/${eid}/workload/weekly?weeks=4`), api('/skills'), api('/skills/users'),
+    api(`/skills/match?engagement_id=${eid}`), api(`/engagements/${eid}/oncall`), api(`/engagements/${eid}/assignments/history`),
+    api(`/engagements/${eid}/approval-delegations`), canManage ? api('/users') : Promise.resolve([]),
+  ]);
+  const reload = () => viewResources(eid).catch(x => toast(x.message, true));
+  const users = Array.isArray(rawUsers) ? rawUsers : (rawUsers.users || []);
+  const actives = users.filter(u => u.is_active !== false);
+  const UNAME = id => { const u = users.find(x => x.id === id); return u ? u.username : '#' + id; };
+  const userSel = () => h('select', {}, actives.map(u => h('option', {value: String(u.id)}, `${u.username} (${ROLE[u.role] || u.role})`)));
+  const weekCols = weekly.entries.length ? weekly.entries[0].weeks.map(w => 'Minggu ' + fmtDate(w.week_start)) : [];
+  const weeklyCard = h('div', {class: 'card'}, h('h2', {}, 'Beban Mingguan'),
+    weekly.entries.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Pengguna', 'Beban Maks', 'Tidak Tersedia', ...weekCols].map(x => h('th', {}, x)))),
+      h('tbody', {}, weekly.entries.map(u => h('tr', {class: 'resource-row'}, h('td', {}, `${u.user_name} (${ROLE[u.user_role] || u.user_role})`),
+        h('td', {}, pbar(u.max_allocated_pct), ' ' + u.max_allocated_pct + '%'), h('td', {}, String(u.unavailability_days)),
+        u.weeks.map(w => h('td', {}, pbar(w.allocated_pct), ' ', w.over_allocated ? h('span', {class: 'badge critical'}, w.allocated_pct + '%') : w.allocated_pct + '%')))))) : h('p', {class: 'muted'}, 'Belum ada data beban.'));
+  const matchBody = h('div', {});
+  const renderMatch = entries => matchBody.replaceChildren(entries.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Penguji', 'Skor', 'Keahlian Cocok', 'Beban', 'Status'].map(x => h('th', {}, x)))),
+    h('tbody', {}, entries.map(m => h('tr', {class: 'resource-row'}, h('td', {}, `${m.user_name} (${ROLE[m.user_role] || m.user_role})`), h('td', {}, String(m.score)), h('td', {}, (m.matched_skills || []).join(', ') || '-'),
+      h('td', {}, m.current_load_pct + '%'), h('td', {}, h('span', {class: 'badge ' + (m.available ? 'ok' : 'warn')}, m.available ? 'Tersedia' : 'Penuh')))))) : h('p', {class: 'muted'}, 'Tidak ada kandidat.'));
+  renderMatch(match.entries || []);
+  const matchSel = h('select', {}, h('option', {value: ''}, 'Semua keahlian'), ...skills.map(s => h('option', {value: String(s.id)}, s.name)));
+  const matchForm = skills.length ? h('form', {class: 'actions', onsubmit: act(async (ev) => {
+    ev.preventDefault();
+    const q = matchSel.value ? '&skill_ids=' + encodeURIComponent(matchSel.value) : '';
+    const r = await api(`/skills/match?engagement_id=${eid}${q}`);
+    renderMatch(r.entries || []);
+  })}, matchSel, h('button', {type: 'submit', class: 'sec'}, 'Cocokkan')) : null;
+  const matchCard = h('div', {class: 'card'}, h('h2', {}, 'Rekomendasi Penguji'), matchForm, matchBody);
+  let createSkillForm = null, addSkillForm = null;
+  if (staff) {
+    const sname = h('input', {required: true, maxlength: '100'}), scat = h('input', {maxlength: '50'}), sdesc = h('input', {maxlength: '10000'});
+    createSkillForm = h('form', {class: 'card', onsubmit: act(async (ev) => {
+      ev.preventDefault();
+      await api('/skills', {method: 'POST', body: {name: sname.value, category: scat.value, description: sdesc.value}});
+      toast('Keahlian dibuat'); reload();
+    })}, h('h3', {}, 'Keahlian baru'), h('div', {class: 'row'}, field('Nama', sname), field('Kategori', scat), field('Deskripsi', sdesc)), h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Tambah')));
+    if (skills.length && actives.length) {
+      const u = userSel(), sk = h('select', {}, skills.map(s => h('option', {value: String(s.id)}, s.name)));
+      const prof = h('select', {}, opts(PROF, 'intermediate'));
+      addSkillForm = h('form', {class: 'card', onsubmit: act(async (ev) => {
+        ev.preventDefault();
+        await api('/skills/users', {method: 'POST', body: {user_id: +u.value, skill_id: +sk.value, proficiency: prof.value}});
+        toast('Keahlian pengguna ditambahkan'); reload();
+      })}, h('h3', {}, 'Tambah keahlian pengguna'), h('div', {class: 'row'}, field('Pengguna', u), field('Keahlian', sk), field('Tingkat', prof)), h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Tambah')));
+    }
+  }
+  const skillCard = h('div', {class: 'card'}, h('h2', {}, 'Matriks Keahlian'),
+    userSkills.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Pengguna', 'Keahlian', 'Tingkat', 'Aksi'].map(x => h('th', {}, x)))),
+      h('tbody', {}, userSkills.map(us => h('tr', {class: 'resource-row'}, h('td', {}, UNAME(us.user_id)), h('td', {}, us.skill ? us.skill.name : '#' + us.skill_id), h('td', {}, PROF[us.proficiency] || us.proficiency),
+        h('td', {}, staff ? h('div', {class: 'actions'}, h('button', {class: 'warn', onclick: act(async () => { await api('/skills/users/' + us.id, {method: 'DELETE'}); toast('Keahlian pengguna dihapus'); reload(); })}, 'Hapus')) : '-'))))) : h('p', {class: 'muted'}, 'Belum ada keahlian pengguna.'),
+    h('p', {class: 'muted'}, 'Daftar keahlian: ' + (skills.map(s => s.name).join(', ') || '-')), createSkillForm, addSkillForm);
+  let oncallForm = null;
+  if (canManage && actives.length) {
+    const u = userSel(), role = h('input', {maxlength: '64', placeholder: 'mis. Incident Commander'});
+    const start = h('input', {type: 'datetime-local', required: true}), end = h('input', {type: 'datetime-local'});
+    const note = h('input', {maxlength: '10000'});
+    oncallForm = h('form', {class: 'card', onsubmit: act(async (ev) => {
+      ev.preventDefault();
+      const body = {user_id: +u.value, role_label: role.value, start_at: start.value, note: note.value};
+      if (end.value) body.end_at = end.value;
+      await api(`/engagements/${eid}/oncall`, {method: 'POST', body});
+      toast('Jadwal piket ditambahkan'); reload();
+    })}, h('h3', {}, 'Tambah jadwal piket'), h('div', {class: 'row'}, field('Pengguna', u), field('Peran', role), field('Mulai', start), field('Selesai', end), field('Catatan', note)), h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Tambah')));
+  }
+  const oncallCard = h('div', {class: 'card'}, h('h2', {}, 'Jadwal On-Call'),
+    shifts.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Pengguna', 'Peran', 'Mulai', 'Selesai', 'Catatan', 'Aksi'].map(x => h('th', {}, x)))),
+      h('tbody', {}, shifts.map(s => h('tr', {class: 'resource-row'}, h('td', {}, s.user_name || UNAME(s.user_id)), h('td', {}, s.role_label || '-'), h('td', {}, String(s.start_at).slice(0, 16).replace('T', ' ')), h('td', {}, s.end_at ? String(s.end_at).slice(0, 16).replace('T', ' ') : '-'), h('td', {}, s.note || '-'),
+        h('td', {}, canManage ? h('div', {class: 'actions'}, h('button', {class: 'warn', onclick: act(async () => { await api(`/engagements/${eid}/oncall/${s.id}`, {method: 'DELETE'}); toast('Jadwal piket dihapus'); reload(); })}, 'Hapus')) : '-'))))) : h('p', {class: 'muted'}, 'Belum ada jadwal piket.'),
+    oncallForm);
+  const historyCard = h('div', {class: 'card'}, h('h2', {}, 'Riwayat Penugasan'),
+    history.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Waktu', 'Aksi', 'Objek', 'Dari', 'Ke', 'Oleh', 'Catatan'].map(x => h('th', {}, x)))),
+      h('tbody', {}, history.map(hh => h('tr', {class: 'resource-row'}, h('td', {}, String(hh.created_at).slice(0, 16).replace('T', ' ')), h('td', {}, hh.action), h('td', {}, `${hh.assignable_type}#${hh.assignable_id}`),
+        h('td', {}, hh.from_assignee || (hh.from_assignee_id ? '#' + hh.from_assignee_id : '-')), h('td', {}, hh.to_assignee || (hh.to_assignee_id ? '#' + hh.to_assignee_id : '-')), h('td', {}, hh.actor || (hh.actor_id ? '#' + hh.actor_id : '-')), h('td', {}, hh.handover_note || '-'))))) : h('p', {class: 'muted'}, 'Belum ada riwayat penugasan.'));
+  let delForm = null;
+  if (canManage && actives.length) {
+    const from = userSel(), to = userSel();
+    if (to.options.length > 1) to.selectedIndex = 1;
+    const type = h('select', {}, opts(DELTYPE, 'approval'));
+    const start = h('input', {type: 'datetime-local', required: true}), end = h('input', {type: 'datetime-local'});
+    const reason = h('input', {maxlength: '10000'});
+    delForm = h('form', {class: 'card', onsubmit: act(async (ev) => {
+      ev.preventDefault();
+      const body = {delegator_id: +from.value, delegatee_id: +to.value, delegation_type: type.value, start_at: start.value, reason: reason.value};
+      if (end.value) body.end_at = end.value;
+      await api(`/engagements/${eid}/approval-delegations`, {method: 'POST', body});
+      toast('Delegasi dibuat'); reload();
+    })}, h('h3', {}, 'Tambah delegasi'), h('div', {class: 'row'}, field('Delegator', from), field('Penerima', to), field('Tipe', type), field('Mulai', start), field('Selesai', end), field('Alasan', reason)), h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Tambah')));
+  }
+  const delCard = h('div', {class: 'card'}, h('h2', {}, 'Delegasi Approval'),
+    delegations.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Delegator', 'Penerima', 'Tipe', 'Mulai', 'Selesai', 'Aktif', 'Aksi'].map(x => h('th', {}, x)))),
+      h('tbody', {}, delegations.map(d => h('tr', {class: 'resource-row'}, h('td', {}, UNAME(d.delegator_id)), h('td', {}, UNAME(d.delegatee_id)), h('td', {}, DELTYPE[d.delegation_type] || d.delegation_type),
+        h('td', {}, d.start_at ? String(d.start_at).slice(0, 16).replace('T', ' ') : '-'), h('td', {}, d.end_at ? String(d.end_at).slice(0, 16).replace('T', ' ') : '-'),
+        h('td', {}, h('span', {class: 'badge ' + (d.is_active ? 'ok' : 'none')}, d.is_active ? 'Aktif' : 'Nonaktif')),
+        h('td', {}, canManage ? h('div', {class: 'actions'}, h('button', {class: 'warn', onclick: act(async () => { await api(`/engagements/${eid}/approval-delegations/${d.id}`, {method: 'DELETE'}); toast('Delegasi dihapus'); reload(); })}, 'Hapus')) : '-'))))) : h('p', {class: 'muted'}, 'Belum ada delegasi.'),
+    delForm);
+  mount(layout('eng', h('h1', {}, `${e.name} — Sumber Daya`), h('div', {class: 'actions'}, h('button', {class: 'sec', onclick: () => { location.hash = '#/engagements/' + eid; }}, '← Kembali')),
+    weeklyCard, matchCard, skillCard, oncallCard, historyCard, delCard));
+}
+
 // ---------- penugasan ----------
 async function route() {
   if (!state.token) return renderLogin();
@@ -1564,6 +1780,10 @@ async function route() {
     if (p[0] === 'engagements' && p[2] === 'chat') return await viewChat(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'report-links' && canManageMembers()) return await viewReportLinks(+p[1]);
     if (p[0] === 'engagements' && p[2] === 'workload-calendar' && canManageMembers()) return await viewWorkloadCalendar(+p[1]);
+    if (p[0] === 'engagements' && p[2] === 'tracker') return await viewTracker(+p[1]);
+    if (p[0] === 'engagements' && p[2] === 'board') return await viewBoard(+p[1]);
+    if (p[0] === 'engagements' && p[2] === 'resources') return await viewResources(+p[1]);
+    if (p[0] === 'programs') return await viewPrograms();
     if (p[0] === 'availability') return await viewAvailability();
     if (p[0] === 'engagements') return await viewEngagement(+p[1]);
     if (p[0] === 'findings') return await viewFinding(+p[1]);

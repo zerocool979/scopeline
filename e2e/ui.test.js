@@ -382,6 +382,162 @@ async function step(name, fn) {
     lead.go('#/'); await lead.see('Dasbor');
   });
 
+  const tds = row => [...row.querySelectorAll('td')].map(td => td.textContent.trim());
+  const pickOption = (s, sel, prefix) => {
+    const o = [...sel.options].find(x => x.textContent.trim().startsWith(prefix));
+    assert.ok(o, 'opsi "' + prefix + '" (tersedia: ' + [...sel.options].map(x => x.textContent.trim()).join(', ') + ')');
+    s.set(sel, o.value);
+  };
+  const formByTitle = (s, title) => { const t = s.qa('h3').find(e => e.textContent.trim() === title); return t && t.closest('form'); };
+
+  await step('UI program: PM membuat dan menghapus program', async () => {
+    const s = ctx.lead;
+    s.go('#/programs'); await s.see('Daftar Program');
+    const form = s.card('Program baru');
+    assert.ok(form, 'form program baru');
+    s.set(s.label('Nama', form), 'Program E2E');
+    s.set(s.label('Klien', form), 'Klien Program');
+    s.set(s.label('OKR', form), 'Menambah cakupan pengujian');
+    s.set(s.label('Anggaran', form), '1500000');
+    s.set(s.label('Mulai', form), '2026-01-05');
+    s.set(s.label('Selesai', form), '2026-06-30');
+    await s.click('Buat', form);
+    await s.seeToast('Program dibuat');
+    const row = await waitFor(() => { const td = s.find('td', 'Program E2E'); return td && td.closest('tr'); }, 'baris program E2E');
+    assert.ok(row.textContent.includes('Klien Program'), 'klien program tampil');
+    await s.click('Hapus', row);
+    await s.seeToast('Program dihapus');
+    await waitFor(() => !s.find('td', 'Program E2E'), 'program E2E terhapus');
+  });
+
+  await step('UI papan Kanban: kolom WIP kustom dan penegakan batas WIP', async () => {
+    const s = ctx.lead;
+    s.go(ctx.engHash + '/board');
+    await s.see('UI E2E Engagement — Papan Kanban');
+    const colByName = name => s.qa('.kanban-col').find(c => c.querySelector('.kanban-head b')?.textContent.trim() === name);
+    const cardOf = title => s.qa('.board-ticket').find(c => c.textContent.includes(title));
+    const colForm = s.card('Kolom baru');
+    assert.ok(colForm, 'form kolom baru');
+    s.set(s.label('Nama', colForm), 'Diblokir');
+    s.set(s.label('Status', colForm), 'blocked');
+    s.set(s.label('Batas WIP', colForm), '1');
+    s.set(s.label('Posisi', colForm), '5');
+    await s.click('Tambah', colForm);
+    await s.seeToast('Kolom ditambahkan');
+    await waitFor(() => colByName('Diblokir'), 'kolom Diblokir tampil');
+
+    s.go('#/tickets'); await s.see('Daftar Tiket');
+    const tf = s.card('Tiket baru');
+    const engSel = s.label('Engagement', tf);
+    s.set(engSel, engSel.options[0].value);
+    s.set(s.label('Judul', tf), 'Tiket kedua E2E');
+    s.set(s.label('Deskripsi', tf), 'Verifikasi batas WIP');
+    await s.click('Buat tiket', tf);
+    await s.seeToast('Tiket dibuat');
+    await waitFor(() => s.find('td', 'Tiket kedua E2E'), 'tiket kedua tampil di daftar');
+
+    s.go(ctx.engHash + '/board');
+    await s.see('UI E2E Engagement — Papan Kanban');
+    await waitFor(() => cardOf('Tindak lanjut dari UI') && cardOf('Tiket kedua E2E'), 'dua tiket di papan');
+    const c1 = cardOf('Tindak lanjut dari UI');
+    s.set(c1.querySelector('select'), 'blocked');
+    await s.click('Pindah', c1);
+    await s.seeToast('Status tiket diperbarui');
+    await waitFor(() => { const col = colByName('Diblokir'); return col && col.textContent.includes('1/1') && col.textContent.includes('Tindak lanjut dari UI'); }, 'tiket pertama pindah ke Diblokir');
+
+    const c2 = await waitFor(() => cardOf('Tiket kedua E2E'), 'kartu tiket kedua');
+    s.set(c2.querySelector('select'), 'blocked');
+    await s.click('Pindah', c2);
+    await s.seeToast('Batas WIP kolom Diblokir (1) tercapai');
+    assert.ok(colByName('To Do').textContent.includes('Tiket kedua E2E'), 'tiket kedua tetap di To Do');
+    assert.ok(!colByName('Diblokir').textContent.includes('Tiket kedua E2E'), 'tiket kedua tidak masuk Diblokir');
+  });
+
+  await step('UI tracker: milestone, gate approval, dan penyelesaian', async () => {
+    const s = ctx.lead;
+    s.go(ctx.engHash + '/tracker');
+    await s.see('UI E2E Engagement — Tracker & Milestone');
+    await s.see('Ringkasan Eksekutif'); await s.see('Burndown'); await s.see('Velocity'); await s.see('Risk Radar');
+    const form = s.card('Milestone baru');
+    assert.ok(form, 'form milestone baru');
+    s.set(s.label('Nama', form), 'Milestone E2E');
+    s.set(s.label('Mulai', form), '2026-01-05');
+    s.set(s.label('Selesai', form), '2026-02-15');
+    const gate = form.querySelector('input[type=checkbox]');
+    assert.ok(gate && gate.checked, 'checkbox Wajib gate tercentang');
+    await s.click('Tambah', form);
+    await s.seeToast('Milestone dibuat');
+    const msRow = () => s.qa('.milestone-row').find(r => r.querySelector('td')?.textContent.trim() === 'Milestone E2E');
+    let row = await waitFor(msRow, 'baris milestone E2E');
+    assert.equal(tds(row)[3], 'Tertunda', 'status awal milestone');
+    assert.equal(tds(row)[4], 'Belum', 'gate awal belum disetujui');
+    await s.click('Selesaikan', row);
+    await s.seeToast('Gate milestone belum disetujui');
+    assert.equal(tds(msRow())[3], 'Tertunda', 'milestone tetap tertunda tanpa gate');
+    await s.click('Setujui gate', row);
+    await s.seeToast('Gate disetujui');
+    row = await waitFor(() => { const r = msRow(); return r && tds(r)[4] === 'Disetujui' && s.button('Selesaikan', r) ? r : null; }, 'gate milestone disetujui');
+    await s.click('Selesaikan', row);
+    await s.seeToast('Milestone selesai');
+    await waitFor(() => { const r = msRow(); return r && tds(r)[3] === 'Selesai' && !s.button('Selesaikan', r) ? r : null; }, 'milestone selesai');
+  });
+
+  await step('UI sumber daya: matriks keahlian, pencocokan penguji', async () => {
+    const s = ctx.lead;
+    s.go(ctx.engHash + '/resources');
+    await s.see('UI E2E Engagement — Sumber Daya');
+    await s.see('Beban Mingguan'); await s.see('Rekomendasi Penguji'); await s.see('Matriks Keahlian');
+    await s.see('Jadwal On-Call'); await s.see('Riwayat Penugasan'); await s.see('Delegasi Approval');
+    const sForm = await waitFor(() => formByTitle(s, 'Keahlian baru'), 'form keahlian baru');
+    s.set(s.label('Nama', sForm), 'Mobile Pentest');
+    s.set(s.label('Kategori', sForm), 'Keamanan');
+    s.set(s.label('Deskripsi', sForm), 'Pengujian aplikasi mobile');
+    await s.click('Tambah', sForm);
+    await s.seeToast('Keahlian dibuat');
+    const uForm = await waitFor(() => formByTitle(s, 'Tambah keahlian pengguna'), 'form tambah keahlian pengguna');
+    pickOption(s, s.label('Pengguna', uForm), 'tester');
+    pickOption(s, s.label('Keahlian', uForm), 'Mobile Pentest');
+    s.set(s.label('Tingkat', uForm), 'intermediate');
+    await s.click('Tambah', uForm);
+    await s.seeToast('Keahlian pengguna ditambahkan');
+    await waitFor(() => s.qa('.resource-row', s.card('Matriks Keahlian')).find(r => { const t = tds(r); return t[0] === 'tester' && t[1] === 'Mobile Pentest'; }), 'baris keahlian pengguna');
+    const matchCard = s.card('Rekomendasi Penguji');
+    pickOption(s, matchCard.querySelector('select'), 'Mobile Pentest');
+    await s.click('Cocokkan', matchCard);
+    await waitFor(() => s.qa('.resource-row', matchCard).find(r => { const t = tds(r); return t[0].startsWith('tester') && t[1] === '2' && t[2] === 'Mobile Pentest'; }), 'rekomendasi penguji cocok');
+  });
+
+  await step('UI sumber daya: jadwal on-call dan delegasi approval', async () => {
+    const s = ctx.lead;
+    const oncallForm = await waitFor(() => formByTitle(s, 'Tambah jadwal piket'), 'form jadwal piket');
+    pickOption(s, s.label('Pengguna', oncallForm), 'tester');
+    s.set(s.label('Peran', oncallForm), 'Incident Commander');
+    s.set(s.label('Mulai', oncallForm), '2026-03-01T09:00');
+    s.set(s.label('Selesai', oncallForm), '2026-03-01T17:00');
+    s.set(s.label('Catatan', oncallForm), 'Shift E2E');
+    await s.click('Tambah', oncallForm);
+    await s.seeToast('Jadwal piket ditambahkan');
+    const shiftRow = await waitFor(() => s.qa('.resource-row', s.card('Jadwal On-Call')).find(r => { const t = tds(r); return t[0] === 'tester' && t[1] === 'Incident Commander' && t[4] === 'Shift E2E'; }), 'baris jadwal piket');
+    await s.click('Hapus', shiftRow);
+    await s.seeToast('Jadwal piket dihapus');
+    await waitFor(() => !s.qa('.resource-row', s.card('Jadwal On-Call')).some(r => tds(r)[4] === 'Shift E2E'), 'jadwal piket terhapus');
+
+    const delForm = await waitFor(() => formByTitle(s, 'Tambah delegasi'), 'form delegasi');
+    const sels = delForm.querySelectorAll('select');
+    pickOption(s, sels[0], 'lead');
+    pickOption(s, sels[1], 'reviewer');
+    assert.equal(sels[2].value, 'approval', 'tipe delegasi default approval');
+    s.set(s.label('Mulai', delForm), '2026-03-01T09:00');
+    s.set(s.label('Selesai', delForm), '2026-03-02T09:00');
+    s.set(s.label('Alasan', delForm), 'Cuti E2E');
+    await s.click('Tambah', delForm);
+    await s.seeToast('Delegasi dibuat');
+    const delRow = await waitFor(() => s.qa('.resource-row', s.card('Delegasi Approval')).find(r => { const t = tds(r); return t[0] === 'lead' && t[1] === 'reviewer' && t[2] === 'Approval'; }), 'baris delegasi');
+    await s.click('Hapus', delRow);
+    await s.seeToast('Delegasi dihapus');
+    await waitFor(() => !s.qa('.resource-row', s.card('Delegasi Approval')).some(r => { const t = tds(r); return t[0] === 'lead' && t[1] === 'reviewer'; }), 'delegasi terhapus');
+  });
+
   console.log(`\n${passed} langkah lulus`);
   process.exit(process.exitCode || 0);  // jendela jsdom tidak ditutup: hindari galat dari permintaan yang masih berjalan
 })().catch(e => { console.error('\nGAGAL: ' + e.message); process.exitCode = 1; setTimeout(() => process.exit(1), 100); });

@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -14,11 +16,15 @@ from ..models import (
     Assignment,
     Engagement,
     Skill,
+    TesterUnavailability,
     User,
     UserSkill,
     utcnow,
 )
 from ..schemas import (
+    WeeklyWorkloadOut,
+    WeeklyWorkloadUser,
+    WeeklyWorkloadWeek,
     WorkloadEntry,
     WorkloadMatrixOut,
 )
@@ -86,3 +92,72 @@ def get_workload_matrix(
 
     entries.sort(key=lambda e: e.user_name)
     return WorkloadMatrixOut(engagement_id=eid, entries=entries)
+
+
+@router.get("/weekly", response_model=WeeklyWorkloadOut)
+def get_weekly_workload(
+    eid: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    weeks: int = Query(4, ge=1, le=12),
+    start: date | None = Query(None),
+):
+    load_engagement(db, user, eid)
+    today = date.today()
+    anchor = start or today
+    first_monday = anchor - timedelta(days=anchor.weekday())
+    week_starts = [first_monday + timedelta(days=7 * i) for i in range(weeks)]
+    last_end = week_starts[-1] + timedelta(days=6)
+
+    assignments = db.query(Assignment).filter(
+        Assignment.engagement_id == eid,
+        Assignment.due_date.isnot(None),
+        Assignment.due_date >= first_monday,
+        Assignment.due_date <= last_end,
+    ).all()
+
+    user_ids = sorted({a.assignee_id for a in assignments})
+    users = db.query(User).filter(User.id.in_(user_ids)).all() if user_ids else []
+    user_map = {u.id: u for u in users}
+    unavail = db.query(TesterUnavailability).filter(
+        TesterUnavailability.user_id.in_(user_ids),
+        TesterUnavailability.end_date >= first_monday,
+        TesterUnavailability.start_date <= last_end,
+    ).all() if user_ids else []
+    unavail_days: dict[int, set[date]] = {}
+    for u in unavail:
+        d = max(u.start_date, first_monday)
+        end = min(u.end_date, last_end)
+        while d <= end:
+            unavail_days.setdefault(u.user_id, set()).add(d)
+            d += timedelta(days=1)
+
+    entries: list[WeeklyWorkloadUser] = []
+    for uid in user_ids:
+        u = user_map.get(uid)
+        if not u:
+            continue
+        mine = [a for a in assignments if a.assignee_id == uid]
+        buckets: list[WeeklyWorkloadWeek] = []
+        for ws in week_starts:
+            we = ws + timedelta(days=6)
+            in_week = [a for a in mine if ws <= a.due_date <= we]
+            allocated = sum(a.capacity_pct for a in in_week)
+            buckets.append(WeeklyWorkloadWeek(
+                week_start=ws,
+                week_end=we,
+                allocated_pct=allocated,
+                assignments=len(in_week),
+                over_allocated=allocated > 100,
+            ))
+        days = unavail_days.get(uid, set())
+        entries.append(WeeklyWorkloadUser(
+            user_id=uid,
+            user_name=u.username,
+            user_role=u.role,
+            max_allocated_pct=max(b.allocated_pct for b in buckets),
+            unavailability_days=len(days),
+            weeks=buckets,
+        ))
+    entries.sort(key=lambda e: (-e.max_allocated_pct, e.user_name))
+    return WeeklyWorkloadOut(engagement_id=eid, weeks=weeks, entries=entries)

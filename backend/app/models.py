@@ -1342,3 +1342,45 @@ class RegressionCheck(Base):
     finding = relationship("Finding")
     retest_round = relationship("Retest")
     tester = relationship("User", foreign_keys=[tester_id])
+
+
+class OnCallShift(Base):
+    """Jadwal piket on-call per engagement."""
+    __tablename__ = "oncall_shifts"
+    __table_args__ = (Index("ix_oncall_shifts_engagement_start", "engagement_id", "start_at"),)
+    id = Column(Integer, primary_key=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    role_label = Column(String(64), default="", nullable=False)
+    start_at = Column(DateTime, nullable=False)
+    end_at = Column(DateTime, nullable=True)
+    note = Column(Text, default="", nullable=False)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    engagement = relationship("Engagement")
+    user = relationship("User", foreign_keys=[user_id])
+    created_by = relationship("User", foreign_keys=[created_by_id])
+
+
+class AssignmentHistory(Base):
+    """Riwayat perubahan penugasan (buat, ubah, alih, hapus)."""
+    __tablename__ = "assignment_histories"
+    __table_args__ = (Index("ix_assignment_histories_engagement", "engagement_id", "created_at"),)
+    id = Column(Integer, primary_key=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=False, index=True)
+    assignment_id = Column(Integer, nullable=False, index=True)
+    assignable_type = Column(String(24), nullable=False)
+    assignable_id = Column(Integer, nullable=False)
+    action = Column(String(32), nullable=False)
+    from_assignee_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    to_assignee_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    handover_note = Column(Text, default="", nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+    engagement = relationship("Engagement")
+    from_assignee = relationship("User", foreign_keys=[from_assignee_id])
+    to_assignee = relationship("User", foreign_keys=[to_assignee_id])
+    actor = relationship("User", foreign_keys=[actor_id])
