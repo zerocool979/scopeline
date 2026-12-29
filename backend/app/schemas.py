@@ -81,6 +81,9 @@ class EngagementUpdate(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     roe_text: str | None = Field(default=None, max_length=20000)
+    brand_name: str | None = Field(default=None, max_length=120)
+    brand_color: str | None = Field(default=None, max_length=16)
+    brand_logo: str | None = Field(default=None, max_length=500)
 
 
 class MembersIn(BaseModel):
@@ -2024,3 +2027,40 @@ class AssignmentHistoryOut(BaseModel):
     actor: str | None = None
     handover_note: str
     created_at: datetime
+
+
+# ---------- Tahap 9: Portal klien ----------
+
+class PortalTokenCreate(BaseModel):
+    label: str = Field(default="", max_length=120)
+    kind: Literal["viewer", "guest_reviewer"] = "viewer"
+    finding_ids: list[int] = Field(default_factory=list, max_length=200)
+    expires_in_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class PortalTokenOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    engagement_id: int
+    label: str
+    kind: str
+    scope_findings: str = ""
+    created_by_id: int | None = None
+    created_at: datetime
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+    last_used_at: datetime | None = None
+    token: str | None = None  # plaintext hanya pada respons pembuatan
+
+
+class PortalAckIn(BaseModel):
+    decision: Literal["fix_planned", "accept_risk"]
+    note: str = Field(default="", max_length=10000)
+    client_name: str = Field(default="", max_length=120)
+    valid_until: date | None = None
+
+
+class PortalSubmissionIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(default="", max_length=20000)
+    kind: Literal["question", "clarification", "retest_request"] = "question"

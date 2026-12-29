@@ -63,6 +63,9 @@ erDiagram
         datetime roe_head_approved_at
         int program_id
         string status
+        string brand_name
+        string brand_color
+        string brand_logo
         int created_by_id FK
         datetime created_at
     }
@@ -276,6 +279,19 @@ erDiagram
         int created_by_id FK
         datetime created_at
     }
+    client_portal_tokens {
+        int id PK
+        int engagement_id FK
+        string token_hash
+        string label
+        string kind
+        text scope_findings
+        int created_by_id FK
+        datetime created_at
+        datetime expires_at
+        datetime revoked_at
+        datetime last_used_at
+    }
     comments {
         int id PK
         int engagement_id FK
@@ -478,6 +494,15 @@ erDiagram
         int created_by_id FK
         datetime created_at
         datetime updated_at
+    }
+    published_reports {
+        int id PK
+        int engagement_id FK
+        string kind
+        string fingerprint
+        string checksum_sha256
+        int published_by_id FK
+        datetime published_at
     }
     report_approvals {
         int id PK
@@ -696,6 +721,17 @@ erDiagram
         datetime edited_at
         datetime created_at
     }
+    finding_acknowledgments {
+        int id PK
+        int finding_id FK
+        int portal_token_id FK
+        string decision
+        text note
+        string client_name
+        date valid_until
+        string source_hash
+        datetime acknowledged_at
+    }
     finding_duplicates {
         int id PK
         int finding_id FK
@@ -790,6 +826,17 @@ erDiagram
         int created_by_id FK
         datetime created_at
         datetime updated_at
+    }
+    client_submissions {
+        int id PK
+        int engagement_id FK
+        int portal_token_id FK
+        string title
+        text body
+        string kind
+        string status
+        int ticket_id FK
+        datetime created_at
     }
     evidence {
         int id PK
@@ -930,6 +977,8 @@ erDiagram
     users ||--o{ change_requests : "approved_by_id -> users.id"
     engagements ||--o{ channels : "engagement_id -> engagements.id"
     users ||--o{ channels : "created_by_id -> users.id"
+    engagements ||--o{ client_portal_tokens : "engagement_id -> engagements.id"
+    users ||--o{ client_portal_tokens : "created_by_id -> users.id"
     engagements ||--o{ comments : "engagement_id -> engagements.id"
     comments ||--o{ comments : "parent_id -> comments.id"
     users ||--o{ comments : "author_id -> users.id"
@@ -967,6 +1016,8 @@ erDiagram
     engagements ||--o{ oncall_shifts : "engagement_id -> engagements.id"
     users ||--o{ oncall_shifts : "user_id -> users.id"
     users ||--o{ oncall_shifts : "created_by_id -> users.id"
+    engagements ||--o{ published_reports : "engagement_id -> engagements.id"
+    users ||--o{ published_reports : "published_by_id -> users.id"
     engagements ||--o{ report_approvals : "engagement_id -> engagements.id"
     users ||--o{ report_approvals : "approved_by_id -> users.id"
     engagements ||--o{ report_sections : "report_id -> engagements.id"
@@ -1003,6 +1054,8 @@ erDiagram
     findings ||--o{ assets : "linked_finding_id -> findings.id"
     channels ||--o{ chat_messages : "channel_id -> channels.id"
     users ||--o{ chat_messages : "author_id -> users.id"
+    findings ||--o{ finding_acknowledgments : "finding_id -> findings.id"
+    client_portal_tokens ||--o{ finding_acknowledgments : "portal_token_id -> client_portal_tokens.id"
     findings ||--o{ finding_duplicates : "finding_id -> findings.id"
     findings ||--o{ finding_duplicates : "duplicate_of_id -> findings.id"
     users ||--o{ finding_duplicates : "merged_by_id -> users.id"
@@ -1029,6 +1082,9 @@ erDiagram
     engagements ||--o{ action_items : "engagement_id -> engagements.id"
     users ||--o{ action_items : "assignee_id -> users.id"
     users ||--o{ action_items : "created_by_id -> users.id"
+    engagements ||--o{ client_submissions : "engagement_id -> engagements.id"
+    client_portal_tokens ||--o{ client_submissions : "portal_token_id -> client_portal_tokens.id"
+    tickets ||--o{ client_submissions : "ticket_id -> tickets.id"
     findings ||--o{ evidence : "finding_id -> findings.id"
     retests ||--o{ evidence : "retest_id -> retests.id"
     users ||--o{ evidence : "uploaded_by_id -> users.id"

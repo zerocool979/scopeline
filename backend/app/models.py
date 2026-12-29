@@ -113,6 +113,9 @@ class Engagement(Base):
     roe_head_approved_at = Column(DateTime, nullable=True)
     program_id = Column(Integer, nullable=True, index=True)
     status = Column(String(16), default="draft", nullable=False, index=True)
+    brand_name = Column(String(120), default="", nullable=False)
+    brand_color = Column(String(16), default="", nullable=False)
+    brand_logo = Column(String(500), default="", nullable=False)
     created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
@@ -315,6 +318,73 @@ class ReportApproval(Base):
     approved_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     fingerprint = Column(String(64), nullable=False)
     approved_at = Column(DateTime, default=utcnow, nullable=False)
+
+
+class PublishedReport(Base):
+    """Arsip laporan terpublikasi (checksum, immutable) untuk portal klien."""
+    __tablename__ = "published_reports"
+    id = Column(Integer, primary_key=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(24), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    checksum_sha256 = Column(String(64), nullable=False)
+    published_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    published_at = Column(DateTime, default=utcnow, nullable=False)
+
+    engagement = relationship("Engagement")
+    published_by = relationship("User", foreign_keys=[published_by_id])
+
+
+class ClientPortalToken(Base):
+    """Token akses portal klien tanpa akun (viewer atau guest reviewer terbatas)."""
+    __tablename__ = "client_portal_tokens"
+    id = Column(Integer, primary_key=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    label = Column(String(120), default="", nullable=False)
+    kind = Column(String(16), default="viewer", nullable=False)  # viewer | guest_reviewer
+    scope_findings = Column(Text, default="", nullable=False)  # JSON list id temuan untuk guest reviewer
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+    last_used_at = Column(DateTime, nullable=True)
+
+    engagement = relationship("Engagement")
+    created_by = relationship("User", foreign_keys=[created_by_id])
+
+
+class FindingAcknowledgment(Base):
+    """Pengakuan klien atas temuan: pilih perbaikan atau terima risiko."""
+    __tablename__ = "finding_acknowledgments"
+    id = Column(Integer, primary_key=True)
+    finding_id = Column(Integer, ForeignKey("findings.id", ondelete="CASCADE"), nullable=False, index=True)
+    portal_token_id = Column(Integer, ForeignKey("client_portal_tokens.id", ondelete="SET NULL"), nullable=True)
+    decision = Column(String(16), nullable=False)  # fix_planned | accept_risk
+    note = Column(Text, default="", nullable=False)
+    client_name = Column(String(120), default="", nullable=False)
+    valid_until = Column(Date, nullable=True)
+    source_hash = Column(String(64), default="", nullable=False)
+    acknowledged_at = Column(DateTime, default=utcnow, nullable=False)
+
+    finding = relationship("Finding")
+
+
+class ClientSubmission(Base):
+    """Pertanyaan/klarifikasi/permintaan retest dari portal klien masuk ke inbox tim."""
+    __tablename__ = "client_submissions"
+    id = Column(Integer, primary_key=True)
+    engagement_id = Column(Integer, ForeignKey("engagements.id", ondelete="CASCADE"), nullable=False, index=True)
+    portal_token_id = Column(Integer, ForeignKey("client_portal_tokens.id", ondelete="SET NULL"), nullable=True)
+    title = Column(String(200), nullable=False)
+    body = Column(Text, default="", nullable=False)
+    kind = Column(String(24), default="question", nullable=False)  # question | clarification | retest_request
+    status = Column(String(16), default="open", nullable=False, index=True)
+    ticket_id = Column(Integer, ForeignKey("tickets.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+    engagement = relationship("Engagement")
+    ticket = relationship("Ticket")
 
 
 class ReportTemplate(Base):

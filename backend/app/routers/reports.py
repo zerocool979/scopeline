@@ -17,7 +17,8 @@ from ..deps import (
     load_engagement,
     require_roles,
 )
-from ..models import FINDING_STATUS, AuditLog, ReportApproval, ReportTemplate, User, utcnow
+from ..models import (FINDING_STATUS, AuditLog, Engagement, PublishedReport, ReportApproval,
+                      ReportSection, ReportTemplate, User, utcnow)
 from ..reporting import BUCKET_LABEL, PdfUnavailable, build_docx, compare_findings, docx_to_pdf
 from .engagements import eng_out
 from .findings import finding_out
@@ -109,6 +110,62 @@ def report_approvals(eid: int, kind: str, db: Session = Depends(get_db),
         "engineer_head_offensive_security": {"approved": "reviewer" in roles},
         "final_approved": {"lead", "reviewer"}.issubset(roles),
     }
+
+
+def report_checksum(eid: int, kind: str, db: Session) -> str:
+    """Checksum SHA-256 dokumen laporan final (DOCX) untuk arsip immutable."""
+    e = db.get(Engagement, eid)
+    tpl = _active_template(db, kind)
+    findings = [finding_out(f, with_evidence=False, blobs=False)
+                for f in _selected(e, False)[0]]
+    docx = build_docx(kind, eng_out(e), findings, evidence_dir=settings.evidence_dir,
+                      template_bytes=tpl.data if tpl else None,
+                      template_label=f"v{tpl.version}" if tpl else "bawaan", hidden=0, draft=False)
+    return hashlib.sha256(docx).hexdigest()
+
+
+@router.post("/engagements/{eid}/reports/{kind}/publish")
+def publish_report(eid: int, kind: str, db: Session = Depends(get_db),
+                   user: User = Depends(require_roles("lead", "reviewer"))):
+    if kind not in ("pretest", "retest"):
+        raise HTTPException(422, "Jenis laporan tidak valid")
+    e = load_engagement(db, user, eid)
+    fingerprint = _report_fingerprint(e, kind, _active_template(db, kind))
+    roles = {a.approver_role for a in db.query(ReportApproval).filter_by(
+        engagement_id=e.id, kind=kind, fingerprint=fingerprint).all()}
+    if not {"lead", "reviewer"}.issubset(roles):
+        raise HTTPException(409, "Publikasi memerlukan persetujuan ganda untuk versi data saat ini")
+    checksum = report_checksum(e.id, kind, db)
+    existing = db.query(PublishedReport).filter_by(
+        engagement_id=e.id, kind=kind, fingerprint=fingerprint).first()
+    if existing is None:
+        existing = PublishedReport(
+            engagement_id=e.id, kind=kind, fingerprint=fingerprint,
+            checksum_sha256=checksum, published_by_id=user.id, published_at=utcnow())
+        db.add(existing)
+        db.flush()
+        for sec in db.query(ReportSection).filter(ReportSection.report_id == e.id).all():
+            if sec.published_at is None:
+                sec.published_at = utcnow()
+        audit.log(db, user, "report_published", "engagement", e.id,
+                  f"{kind} checksum:{checksum[:12]}")
+    db.commit()
+    return {"kind": kind, "fingerprint": fingerprint, "checksum_sha256": checksum,
+            "published_at": existing.published_at.isoformat()}
+
+
+@router.get("/engagements/{eid}/reports/published")
+def list_published_reports(eid: int, db: Session = Depends(get_db),
+                           user: User = Depends(current_user)):
+    load_engagement(db, user, eid)
+    rows = (db.query(PublishedReport).filter(PublishedReport.engagement_id == eid)
+            .order_by(PublishedReport.published_at.desc()).all())
+    return [{
+        "id": p.id, "kind": p.kind, "fingerprint": p.fingerprint,
+        "checksum_sha256": p.checksum_sha256,
+        "published_by_id": p.published_by_id,
+        "published_at": p.published_at.isoformat(),
+    } for p in rows]
 
 
 @router.get("/reports/{engagement_id}/download")

@@ -533,7 +533,68 @@ async function viewEngagement(id) {
           const r = await api(`/engagements/${id}/findings/import`, {method: 'POST', form: fd});
           toast(`${r.created} temuan diimpor, ${r.errors.length} gagal`, r.errors.length > 0); reload();
         })}, 'Impor'))),
-    reportCard(id, activeTpl), comparisonCard(cmp), deltaCard(delta), notesCard(id, notes, noteTpls)));
+    reportCard(id, activeTpl), comparisonCard(cmp), deltaCard(delta), notesCard(id, notes, noteTpls),
+    h('div', {id: 'portal-area'})));
+  if (isStaff() || state.user.role === 'reviewer') renderPortalCard(id);
+}
+
+// ---------- portal klien (PM) ----------
+async function renderPortalCard(eid) {
+  const host = document.getElementById('portal-area');
+  if (!host) return;
+  const reload = () => renderPortalCard(eid).catch(x => toast(x.message, true));
+  const [toks, pubs, subs, eng] = await Promise.all([
+    api(`/engagements/${eid}/portal-tokens`).catch(() => []),
+    api(`/engagements/${eid}/reports/published`).catch(() => []),
+    api(`/engagements/${eid}/submissions`).catch(() => []),
+    api(`/engagements/${eid}`),
+  ]);
+  const tokRows = toks.map(t => h('tr', {},
+    h('td', {}, t.label || '-'), h('td', {}, t.kind === 'guest_reviewer' ? 'Reviewer tamu' : 'Viewer'),
+    h('td', {class: 'muted'}, t.expires_at ? String(t.expires_at).slice(0, 10) : 'tanpa batas'),
+    h('td', {}, h('span', {class: 'badge ' + (t.revoked_at ? 'none' : 'ok')}, t.revoked_at ? 'Dicabut' : 'Aktif')),
+    h('td', {}, !t.revoked_at && h('button', {class: 'warn', onclick: act(async () => {
+      await api(`/engagements/${eid}/portal-tokens/${t.id}`, {method: 'DELETE'}); toast('Token dicabut'); reload();
+    })}, 'Cabut'))));
+  const label = h('input', {maxlength: '120', placeholder: 'mis. Klien ACME'});
+  const kind = h('select', {}, h('option', {value: 'viewer'}, 'Viewer (semua temuan approved)'),
+    h('option', {value: 'guest_reviewer'}, 'Reviewer tamu (temuan terpilih)'));
+  const days = h('input', {type: 'number', min: '1', max: '365', placeholder: 'hari (opsional)'});
+  const pubRows = pubs.map(p => h('tr', {}, h('td', {}, p.kind),
+    h('td', {class: 'muted mono'}, p.checksum_sha256.slice(0, 16) + '…'),
+    h('td', {class: 'muted'}, String(p.published_at).replace('T', ' ').slice(0, 16))));
+  const subRows = subs.map(s => h('tr', {},
+    h('td', {}, s.title), h('td', {class: 'muted'}, s.kind),
+    h('td', {}, h('span', {class: 'badge ' + (s.status === 'resolved' ? 'ok' : 'in_review')}, s.status)),
+    h('td', {}, s.ticket_id ? h('button', {class: 'sec', onclick: () => { location.hash = '#/tickets/' + s.ticket_id; }}, 'Tiket #' + s.ticket_id) : h('span', {class: 'muted'}, '-')),
+    h('td', {}, s.status !== 'resolved' && h('button', {class: 'sec', onclick: act(async () => {
+      await api(`/engagements/${eid}/submissions/${s.id}`, {method: 'PATCH', body: {status: 'resolved'}});
+      toast('Kiriman selesai'); reload();
+    })}, 'Selesaikan'))));
+  host.replaceChildren(h('div', {class: 'card', id: 'portal'}, h('h2', {}, 'Portal Klien'),
+    h('p', {class: 'muted'}, 'Buat token akses baca-saja untuk klien (tanpa akun): temuan approved, progres retest, MoM terpublikasi, dan laporan final. Halaman klien: ',
+      h('a', {href: '/portal.html', target: '_blank', rel: 'noopener'}, '/portal.html?token=…')),
+    tokRows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Label', 'Jenis', 'Kedaluwarsa', 'Status', ''].map(x => h('th', {}, x)))), h('tbody', {}, tokRows))
+      : h('p', {class: 'muted'}, 'Belum ada token portal.'),
+    h('form', {onsubmit: act(async ev => {
+      ev.preventDefault();
+      const r = await api(`/engagements/${eid}/portal-tokens`, {method: 'POST', body: {
+        label: label.value, kind: kind.value, expires_in_days: days.value ? +days.value : null}});
+      prompt('Tautan portal klien (simpan sekarang, hanya ditampilkan sekali):',
+        location.origin + '/portal.html?token=' + encodeURIComponent(r.token));
+      reload();
+    })}, h('div', {class: 'row'}, field('Label', label), field('Jenis akses', kind), field('Masa berlaku', days)),
+      h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Buat token portal'))),
+    h('h3', {}, 'Laporan final terpublikasi'),
+    pubRows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Jenis', 'Checksum', 'Waktu'].map(x => h('th', {}, x)))), h('tbody', {}, pubRows))
+      : h('p', {class: 'muted'}, 'Belum ada laporan terpublikasi. Setujui laporan (ganda), lalu publikasikan.'),
+    (pubs.length === 0) && ['pretest', 'retest'].map(kind2 => h('button', {class: 'sec', onclick: act(async () => {
+      await api(`/engagements/${eid}/reports/${kind2}/publish`, {method: 'POST'});
+      toast('Laporan ' + kind2 + ' dipublikasikan'); reload();
+    })}, 'Publikasikan ' + kind2)),
+    h('h3', {}, 'Kiriman klien'),
+    subRows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Judul', 'Jenis', 'Status', 'Tiket', ''].map(x => h('th', {}, x)))), h('tbody', {}, subRows))
+      : h('p', {class: 'muted'}, 'Belum ada kiriman klien.')));
 }
 
 // ---------- governance: kickoff, MoM, action item, change request ----------

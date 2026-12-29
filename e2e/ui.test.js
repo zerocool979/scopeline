@@ -365,6 +365,46 @@ async function step(name, fn) {
     assert.ok(lead.has('Pustaka templat temuan') && !lead.has('Templat laporan — Pretest'));
   });
 
+  await step('Portal klien: halaman publik token, acknowledgement, dan submission jadi tiket', async () => {
+    const lead = ctx.lead;
+    const eid = ctx.engHash.split('/').pop();
+    const token = s0 => s0.win.sessionStorage.getItem('scopeline_token');
+    const apiLead = (path, opts = {}) => api(path, {...opts, token: token(lead)});
+    const fid = ctx.findingHash.split('/').pop();
+    // pastikan temuan berstatus approved (langkah PoC mengembalikannya ke draf)
+    const apiTester = (path, opts = {}) => api(path, {...opts, token: token(ctx.tester)});
+    await apiTester(`/findings/${fid}/review`, {method: 'POST', body: {action: 'submit'}});
+    await api(`/findings/${fid}/review`, {method: 'POST', body: {action: 'approve'}, token: token(ctx.reviewer)});
+    const r = await apiLead(`/engagements/${eid}/portal-tokens`, {method: 'POST', body: {label: 'Klien E2E'}});
+    const ptok = r.token;
+    // PM melihat kartu portal di halaman engagement
+    lead.go(ctx.engHash); await lead.see('Portal Klien'); await lead.see('Klien E2E');
+
+    // halaman publik tanpa akun
+    const dom = await JSDOM.fromURL(BASE + '/portal.html?token=' + encodeURIComponent(ptok), {
+      runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+      beforeParse(w) { w.fetch = (u, o) => fetch(new URL(u, BASE), o); },
+    });
+    const p = new Session(dom);
+    await p.see('Temuan');
+    await p.see('SQL Injection pada login');
+    assert.ok(!p.has('bukti.txt'), 'bukti mentah tidak tampil di portal');
+
+    // acknowledgement klien
+    await p.click('Perbaikan dijadwalkan');
+    await waitFor(() => p.has('keputusan Anda tercatat'), 'acknowledgement tercatat');
+
+    // submission klien -> tiket client_query
+    p.set(p.q('form input[maxlength="200"]'), 'Pertanyaan dari portal');
+    await p.click('Kirim');
+    await p.see('Terkirim. Tim kami akan menindaklanjuti.');
+    const subs = await apiLead(`/engagements/${eid}/submissions`);
+    assert.ok(subs.length >= 1 && subs[0].ticket_id, 'submission tercatat dengan tiket');
+    const tickets = await apiLead(`/engagements/${eid}/tickets`);
+    assert.ok(tickets.some(t => t.id === subs[0].ticket_id && t.type === 'client_query'), 'tiket client_query dibuat');
+    p.close();
+  });
+
   await step('Modul terhubung: governance, review/sign-off, tiket, penugasan, notifikasi, komentar', async () => {
     const lead = ctx.lead;
     lead.go(ctx.engHash + '/governance'); await lead.see('Governance —');

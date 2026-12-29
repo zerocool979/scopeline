@@ -32,8 +32,11 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | GET | `/api/availability` | `availability.list_availability` | availability | list |
 | POST | `/api/availability` | `availability.create_availability` | availability | AvailabilityOut |
 | DELETE | `/api/availability/{aid}` | `availability.delete_availability` | availability | - |
-| GET | `/api/client-portal` | `client_portal.client_portal` | client_portal | - |
-| GET | `/api/client-portal/acknowledgment/{finding_id}` | `client_portal.acknowledge_finding` | client_portal | - |
+| GET | `/api/client-portal-legacy` | `client_portal.client_portal_legacy` | client_portal | - |
+| GET | `/api/client-portal/{token}/findings/{fid}` | `client_portal.portal_finding` | client_portal | - |
+| POST | `/api/client-portal/{token}/findings/{fid}/acknowledge` | `client_portal.portal_acknowledge` | client_portal | - |
+| GET | `/api/client-portal/{token}/overview` | `client_portal.portal_overview` | client_portal | - |
+| POST | `/api/client-portal/{token}/submissions` | `client_portal.portal_submission` | client_portal | - |
 | DELETE | `/api/comments/{cid}` | `collab.delete_comment` | collaboration | - |
 | PATCH | `/api/comments/{cid}` | `collab.update_comment` | collaboration | - |
 | POST | `/api/comments/{cid}/pin` | `collab.pin_comment` | collaboration | - |
@@ -163,6 +166,9 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | GET | `/api/engagements/{eid}/oncall/current` | `oncall.current_oncall` | oncall | list |
 | DELETE | `/api/engagements/{eid}/oncall/{sid}` | `oncall.delete_oncall` | oncall | - |
 | PATCH | `/api/engagements/{eid}/oncall/{sid}` | `oncall.update_oncall` | oncall | OnCallShiftOut |
+| GET | `/api/engagements/{eid}/portal-tokens` | `client_portal.list_portal_tokens` | client_portal | list |
+| POST | `/api/engagements/{eid}/portal-tokens` | `client_portal.create_portal_token` | client_portal | PortalTokenOut |
+| DELETE | `/api/engagements/{eid}/portal-tokens/{tid}` | `client_portal.revoke_portal_token` | client_portal | - |
 | GET | `/api/engagements/{eid}/rag` | `rag_health.get_rag_status` | rag_health | RAGStatusOut |
 | GET | `/api/engagements/{eid}/rag/all` | `rag_health.get_all_rag_status` | rag_health | list |
 | GET | `/api/engagements/{eid}/rag/executive-summary` | `rag_health.get_executive_summary` | rag_health, executive_summary | ExecutiveSummaryOut |
@@ -189,8 +195,10 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | GET | `/api/engagements/{eid}/report-sections/{section}` | `report_sections.get_report_section` | report_sections | ReportSectionOut |
 | PATCH | `/api/engagements/{eid}/report-sections/{section}` | `report_sections.update_report_section` | report_sections | ReportSectionOut |
 | POST | `/api/engagements/{eid}/report-sections/{section}/approve` | `report_sections.approve_report_section` | report_sections | ReportSectionOut |
+| GET | `/api/engagements/{eid}/reports/published` | `reports.list_published_reports` | reports | - |
 | GET | `/api/engagements/{eid}/reports/{kind}/approvals` | `reports.report_approvals` | reports | - |
 | POST | `/api/engagements/{eid}/reports/{kind}/approve` | `reports.approve_report` | reports | - |
+| POST | `/api/engagements/{eid}/reports/{kind}/publish` | `reports.publish_report` | reports | - |
 | GET | `/api/engagements/{eid}/retest-delta` | `retest_planner.retest_delta` | retest_planner | - |
 | GET | `/api/engagements/{eid}/retest-plan` | `retest_planner.retest_plan` | retest_planner | - |
 | DELETE | `/api/engagements/{eid}/retests/{rt_id}` | `findings.delete_retest_legacy` | findings | - |
@@ -238,6 +246,8 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | DELETE | `/api/engagements/{eid}/stakeholders/{sid}` | `stakeholders.delete_stakeholder` | stakeholders | - |
 | PATCH | `/api/engagements/{eid}/stakeholders/{sid}` | `stakeholders.update_stakeholder` | stakeholders | StakeholderOut |
 | POST | `/api/engagements/{eid}/status` | `engagements.set_status` | engagements | - |
+| GET | `/api/engagements/{eid}/submissions` | `client_portal.list_submissions` | client_portal | - |
+| PATCH | `/api/engagements/{eid}/submissions/{sid}` | `client_portal.update_submission` | client_portal | - |
 | GET | `/api/engagements/{eid}/substitutions` | `substitution.list_substitutions` | substitutions | list |
 | POST | `/api/engagements/{eid}/substitutions` | `substitution.create_substitution` | substitutions | SubstitutionOut |
 | DELETE | `/api/engagements/{eid}/substitutions/{sid}` | `substitution.delete_substitution` | substitutions | - |
