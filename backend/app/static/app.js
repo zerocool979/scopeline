@@ -447,10 +447,11 @@ async function viewEngagements() {
 }
 
 async function viewEngagement(id) {
-  const [e, findings, users, notes, noteTpls, activeTpl, cmp] = await Promise.all([api('/engagements/' + id), api('/engagements/' + id + '/findings'),
+  const [e, findings, users, notes, noteTpls, activeTpl, cmp, delta] = await Promise.all([api('/engagements/' + id), api('/engagements/' + id + '/findings'),
     canManageMembers() ? api('/users') : Promise.resolve([]), canSeeNotes() ? api(`/engagements/${id}/notes`) : Promise.resolve([]),
     canSeeNotes() ? api('/note-templates') : Promise.resolve({templates: []}), api('/report-templates/active'),
-    api(`/engagements/${id}/comparison?include_unapproved=true`)]);
+    api(`/engagements/${id}/comparison?include_unapproved=true`),
+    api(`/engagements/${id}/retest-delta`).catch(() => null)]);
   const reload = () => viewEngagement(id).catch(x => toast(x.message, true));
   const ta = (v, ro) => h('textarea', {value: v, readonly: ro, maxlength: '20000'});
   const name = h('input', {value: e.name}), client = h('input', {value: e.client});
@@ -532,7 +533,7 @@ async function viewEngagement(id) {
           const r = await api(`/engagements/${id}/findings/import`, {method: 'POST', form: fd});
           toast(`${r.created} temuan diimpor, ${r.errors.length} gagal`, r.errors.length > 0); reload();
         })}, 'Impor'))),
-    reportCard(id, activeTpl), comparisonCard(cmp), notesCard(id, notes, noteTpls)));
+    reportCard(id, activeTpl), comparisonCard(cmp), deltaCard(delta), notesCard(id, notes, noteTpls)));
 }
 
 // ---------- governance: kickoff, MoM, action item, change request ----------
@@ -1035,8 +1036,11 @@ async function viewFinding(fid, eid) {
     // --- ronde retest ---
     const roundBlock = r => {
       const file = h('input', {type: 'file', accept: '.png,.jpg,.jpeg,.gif,.pdf,.txt,.log'});
+      const done = (r.checklist || []).filter(c => c.done).length;
       return h('div', {class: 'round'}, h('div', {class: 'between'}, h('b', {}, `Ronde ${r.round_no} — ${fmtDate(r.tested_at)}`),
-        h('span', {class: 'badge ' + r.result}, RESULT[r.result])), h('p', {class: 'muted'}, `Penguji: ${r.tester || '-'}`),
+        h('span', {class: 'badge ' + r.result}, RESULT[r.result])),
+      h('p', {class: 'muted'}, `Penguji: ${r.tester || '-'}` + (r.planned_at ? ` · Rencana: ${fmtDate(r.planned_at)}` : '')),
+      (r.checklist || []).length ? h('p', {class: 'muted'}, `Checklist: ${done}/${r.checklist.length} selesai — ` + r.checklist.map(c => (c.done ? '☑ ' : '☐ ') + c.item).join(' · ')) : null,
       r.notes && h('pre', {}, r.notes),
       r.evidence.map(ev => h('div', {class: 'actions'}, h('span', {}, ev.filename), h('button', {class: 'sec', onclick: act(() => download(`/evidence/${ev.id}/download`, ev.filename))}, 'Unduh'))),
       fullEdit && h('div', {class: 'actions'}, file, h('button', {class: 'sec', onclick: act(async () => {
@@ -1046,11 +1050,13 @@ async function viewFinding(fid, eid) {
       })}, 'Unggah bukti retest')));
     };
     const rres = h('select', {id: 'rt-result'}, opts(RESULT, 'passed')), rdate = h('input', {type: 'date', id: 'rt-date'}), rtn = h('textarea', {id: 'rt-notes', maxlength: '5000'});
+    const rplanned = h('input', {type: 'date', id: 'rt-planned'}), rchecklist = h('textarea', {id: 'rt-checklist', placeholder: 'Satu butir checklist per baris (opsional)', maxlength: '20000'});
     parts.push(h('div', {class: 'card', id: 'retests'}, h('h2', {}, `Ronde retest (${f.retests.length})`),
       f.retests.length ? f.retests.map(roundBlock) : h('p', {class: 'muted'}, 'Belum ada retest.'),
-      fullEdit && h('div', {}, h('h2', {}, 'Catat ronde baru'), h('div', {class: 'row'}, field('Hasil', rres), field('Tanggal (default hari ini)', rdate)), field('Catatan', rtn),
+      fullEdit && h('div', {}, h('h2', {}, 'Catat ronde baru'), h('div', {class: 'row'}, field('Hasil', rres), field('Tanggal (default hari ini)', rdate), field('Rencana (planned)', rplanned)), field('Checklist ronde', rchecklist), field('Catatan', rtn),
         h('div', {class: 'actions'}, h('button', {id: 'rt-save', onclick: act(async () => {
-          await api(`/findings/${fid}/retests`, {method: 'POST', body: {result: rres.value, tested_at: rdate.value || null, notes: rtn.value}});
+          const checklist = rchecklist.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 50).map(item => ({item: item.slice(0, 500), done: false}));
+          await api(`/findings/${fid}/retests`, {method: 'POST', body: {result: rres.value, tested_at: rdate.value || null, planned_at: rplanned.value || null, checklist, notes: rtn.value}});
           toast('Ronde retest dicatat'); reload();
         })}, 'Catat retest')))));
 
@@ -1443,6 +1449,28 @@ function comparisonCard(cmp) {
     h('div', {class: 'stats'}, Object.entries(cmp.counts).map(([k, n]) => h('div', {class: 'stat'}, h('b', {}, n), h('span', {class: 'muted'}, cmp.labels[k])))),
     total ? h('table', {}, h('thead', {}, h('tr', {}, ['Kategori', 'ID', 'Judul', 'Keparahan', 'Ronde'].map(t => h('th', {}, t)))), h('tbody', {}, rows))
       : h('p', {class: 'muted'}, 'Belum ada temuan.'));
+}
+
+function deltaCard(delta) {
+  if (!delta) return null;
+  const trendRows = (delta.trend || []).map(t => h('tr', {},
+    h('td', {}, 'Ronde ' + t.round_no),
+    h('td', {}, h('span', {class: 'badge ok'}, t.passed), ' ', h('span', {class: 'badge high'}, t.failed), ' ',
+      h('span', {class: 'badge medium'}, t.partial), ' ', h('span', {class: 'badge critical'}, t.regression)),
+    h('td', {class: 'muted'}, t.total)));
+  const sla = delta.sla || {};
+  return h('div', {class: 'card', id: 'retest-delta'}, h('h2', {}, 'Delta Report: tren ronde & SLA penutupan'),
+    h('div', {class: 'stats'},
+      h('div', {class: 'stat'}, h('b', {}, sla.closed_count ?? 0), h('span', {class: 'muted'}, 'Tertutup (lulus retest)')),
+      h('div', {class: 'stat'}, h('b', {}, sla.avg_days_to_close ?? '-'), h('span', {class: 'muted'}, 'Rata-rata hari tutup')),
+      h('div', {class: 'stat'}, h('b', {}, sla.median_days_to_close ?? '-'), h('span', {class: 'muted'}, 'Median hari tutup')),
+      h('div', {class: 'stat'}, h('b', {}, sla.open_count ?? 0), h('span', {class: 'muted'}, 'Masih terbuka')),
+      h('div', {class: 'stat'}, h('b', {}, sla.overdue_count ?? 0), h('span', {class: 'muted'}, 'Lewat tenggat'))),
+    (delta.trend || []).length ? h('table', {}, h('thead', {}, h('tr', {}, ['Ronde', 'Verdict (passed/failed/partial/regression)', 'Total'].map(x => h('th', {}, x)))),
+      h('tbody', {}, trendRows)) : h('p', {class: 'muted'}, 'Belum ada ronde retest tercatat.'),
+    (sla.overdue || []).length ? h('div', {}, h('h3', {}, 'Lewat tenggat'),
+      h('table', {}, h('tbody', {}, sla.overdue.map(o => h('tr', {class: 'link', onclick: () => { location.hash = '#/findings/' + o.finding_id; }},
+        h('td', {}, o.code), h('td', {}, o.title), h('td', {class: 'muted'}, 'tenggat ' + o.due_date)))))) : null);
 }
 
 function notesCard(id, notes, noteTpls) {

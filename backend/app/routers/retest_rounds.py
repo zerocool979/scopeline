@@ -1,8 +1,14 @@
 from datetime import UTC, datetime
+import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from .. import audit
+from ..automation_service import (
+    ensure_regression_check,
+    ensure_regression_sweep,
+    upsert_fix_verification,
+)
 from ..database import get_db
 from ..deps import (
     STAFF,
@@ -43,14 +49,20 @@ def create_retest(
         finding_id=fid,
         round_no=data.round_no or nxt,
         result=data.result,
-        tested_at=data.tested_at,
+        tested_at=data.tested_at or utcnow().date(),
+        planned_at=data.planned_at,
+        checklist=json.dumps([item.model_dump() for item in data.checklist]),
         notes=data.notes,
-        tester_id=data.tester_id,
+        tester_id=data.tester_id or user.id,
     )
     db.add(r)
     old = f.status
     f.status = "retest_passed" if data.result == "passed" else "open"
     db.flush()
+    upsert_fix_verification(db, f, r, user)
+    if data.result == "passed":
+        ensure_regression_check(db, f, r, user)
+    ensure_regression_sweep(db, f.engagement, r, user)
     audit.log(db, user, "retest_created", "retest", r.id, f"finding {fid} r{data.round_no}: {data.result}; {old}->{f.status}")
     db.commit()
     return RetestOut.model_validate(r)

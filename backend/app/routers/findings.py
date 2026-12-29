@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import io
+import json
 import re
 import uuid
 from datetime import date
@@ -16,7 +17,9 @@ from .. import audit
 from ..automation_service import (
     ensure_regression_check,
     ensure_remediation_ticket,
+    ensure_regression_sweep,
     record_ticket_status_change,
+    upsert_fix_verification,
 )
 from ..config import settings
 from ..cvss import CvssError, breakdown, calculate, nomenclature, normalize_vector
@@ -87,7 +90,12 @@ def _ev_out(ev: Evidence, blobs: bool = False) -> dict:
 
 
 def retest_out(r: Retest, with_evidence: bool = True, blobs: bool = False) -> dict:
-    return {"id": r.id, "round_no": r.round_no, "result": r.result, "tested_at": r.tested_at, "notes": r.notes,
+    try:
+        checklist = json.loads(r.checklist) if r.checklist else []
+    except (TypeError, ValueError):
+        checklist = []
+    return {"id": r.id, "round_no": r.round_no, "result": r.result, "tested_at": r.tested_at,
+            "planned_at": r.planned_at, "checklist": checklist, "notes": r.notes,
             "tester": r.tester.full_name if r.tester else None, "created_at": r.created_at,
             "evidence": [_ev_out(ev, blobs) for ev in r.evidence] if with_evidence else []}
 
@@ -384,6 +392,8 @@ def _record_retest(db: Session, f: Finding, e: Engagement, data: RetestIn, user:
     """Catat satu ronde retest dan jalankan otomasi terkait."""
     nxt = (db.query(func.max(Retest.round_no)).filter(Retest.finding_id == f.id).scalar() or 0) + 1
     r = Retest(finding_id=f.id, round_no=nxt, result=data.result, tested_at=data.tested_at or date.today(),
+               planned_at=data.planned_at,
+               checklist=json.dumps([item.model_dump() for item in data.checklist]),
                notes=data.notes.strip(), tester_id=user.id)
     db.add(r)
     db.flush()
@@ -400,7 +410,11 @@ def _record_retest(db: Session, f: Finding, e: Engagement, data: RetestIn, user:
             lt.closed_at = utcnow()
             record_ticket_status_change(db, lt, "done")
         ensure_regression_check(db, f, r, user)
-    audit.log(db, user, "retest_recorded", "finding", f.id, f"ronde {nxt}: {data.result}; {old}->{f.status}")
+    upsert_fix_verification(db, f, r, user)
+    # Ronde (akhir): temuan lain yang sudah lulus retest ikut diverifikasi ulang.
+    ensure_regression_sweep(db, e, r, user)
+    audit.log(db, user, "retest_recorded", "finding", f.id,
+              f"ronde {nxt}: {data.result}; {old}->{f.status}; checklist:{len(data.checklist)}")
     targets = [m.id for m in e.members if m.role in ("lead", "reviewer")]
     if f.created_by_id:
         targets.append(f.created_by_id)

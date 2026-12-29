@@ -46,6 +46,7 @@ from .routers import (
     review_checklist,
     review_queue,
     review_suggestion,
+    retest_planner,
     retest_rounds,
     roe_rules,
     scope_assets,
@@ -161,6 +162,7 @@ for r in (
     severity_overrides, finding_duplicates, finding_relations, evidence_vaults,
     fix_verification, remediation_tickets, regression_checks,
     client_portal,
+    retest_planner,
     retest_rounds,
 ):
     app.include_router(r.router)

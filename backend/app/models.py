@@ -217,6 +217,8 @@ class Retest(Base):
     round_no = Column(Integer, nullable=False)
     result = Column(String(16), nullable=False)
     tested_at = Column(Date, nullable=False)
+    planned_at = Column(Date, nullable=True)
+    checklist = Column(Text, default="", nullable=False)  # JSON list {item, done}
     notes = Column(Text, default="", nullable=False)
     tester_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
@@ -1351,6 +1353,9 @@ class FixVerificationMatrix(Base):
     finding_id = Column(Integer, sa.ForeignKey("findings.id", ondelete="CASCADE"), nullable=False, index=True)
     round_no = Column(Integer, nullable=False)
     status = Column(String(16), nullable=False, index=True)  # open, fixed, verified, regression
+    verdict = Column(String(16), nullable=True)  # passed, failed, partial, regression
+    reason = Column(Text, default="", nullable=False)
+    evidence_id = Column(Integer, sa.ForeignKey("evidence.id", ondelete="SET NULL"), nullable=True)
     verified_by_id = Column(Integer, sa.ForeignKey("users.id"), nullable=True)
     verified_at = Column(DateTime, nullable=True)
     notes = Column(Text, default="", nullable=False)
@@ -1360,6 +1365,7 @@ class FixVerificationMatrix(Base):
     engagement = relationship("Engagement")
     finding = relationship("Finding")
     verified_by = relationship("User", foreign_keys=[verified_by_id])
+    evidence = relationship("Evidence")
 
 
 class RegressionCheck(Base):

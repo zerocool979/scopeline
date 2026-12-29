@@ -249,6 +249,88 @@ def ensure_regression_check(
     return check, True
 
 
+def upsert_fix_verification(
+    db: Session, finding: Finding, retest: Retest, actor: User | None, reason: str = ""
+) -> tuple["FixVerificationMatrix", bool]:
+    """Sinkronkan baris matriks verifikasi perbaikan untuk (temuan, ronde) ini.
+
+    Dipanggil otomatis setiap ronde retest dicatat sehingga matriks selalu
+    memuat verdict, alasan, dan status per ronde (open -> fixed -> verified/regression).
+    """
+    from .models import FixVerificationMatrix  # impor lokal menghindari siklus
+
+    status_map = {"passed": "verified", "failed": "open", "partial": "fixed"}
+    row = (
+        db.query(FixVerificationMatrix)
+        .filter(
+            FixVerificationMatrix.finding_id == finding.id,
+            FixVerificationMatrix.round_no == retest.round_no,
+        )
+        .first()
+    )
+    created = row is None
+    if created:
+        row = FixVerificationMatrix(
+            engagement_id=finding.engagement_id,
+            finding_id=finding.id,
+            round_no=retest.round_no,
+            status=status_map[retest.result],
+        )
+        db.add(row)
+    row.verdict = retest.result
+    row.status = "regression" if (retest.result != "passed" and finding.status == "retest_passed") \
+        else status_map[retest.result]
+    row.reason = (reason or retest.notes or "")[:10000]
+    row.verified_by_id = actor.id if actor else row.verified_by_id
+    row.verified_at = utcnow()
+    row.notes = f"ronde {retest.round_no}: {retest.result}"
+    db.flush()
+    audit.log(db, actor, "fix_verification_synced" if not created else "fix_verification_created",
+              "fix_verification_matrix", row.id,
+              f"finding:{finding.id} r{retest.round_no} verdict:{retest.result}")
+    return row, created
+
+
+def ensure_regression_sweep(
+    db: Session, engagement: Engagement, retest: Retest, actor: User | None
+) -> list[RegressionCheck]:
+    """Ronde (akhir): temuan lain yang sudah retest_passed ikut diverifikasi ulang.
+
+    Membuat regression check pending untuk setiap temuan lain berstatus
+    retest_passed pada engagement yang sama, terkait ronde pemicu ini.
+    """
+    created: list[RegressionCheck] = []
+    passed = (
+        db.query(Finding)
+        .filter(Finding.engagement_id == engagement.id, Finding.status == "retest_passed")
+        .all()
+    )
+    for other in passed:
+        if other.id == retest.finding_id:
+            continue
+        existing = (
+            db.query(RegressionCheck)
+            .filter(
+                RegressionCheck.finding_id == other.id,
+                RegressionCheck.retest_round_id == retest.id,
+            )
+            .first()
+        )
+        if existing:
+            continue
+        check, was_created = ensure_regression_check(db, other, retest, actor)
+        if was_created:
+            check.round_no = retest.round_no
+            check.notes = (f"Ikut diverifikasi ulang pada ronde {retest.round_no} "
+                           f"(regression check ronde akhir).")
+            created.append(check)
+    if created:
+        db.flush()
+        audit.log(db, actor, "regression_sweep_created", "engagement", engagement.id,
+                  f"retest:{retest.id} temuan_diverifikasi_ulang:{len(created)}")
+    return created
+
+
 def record_ticket_status_change(db: Session, ticket: Ticket, new_status: str) -> None:
     """Perbarui timestamp respons/penyelesaian SLA saat status tiket berubah."""
     sla = db.query(TicketSLA).filter(TicketSLA.ticket_id == ticket.id).first()

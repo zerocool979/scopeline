@@ -722,18 +722,6 @@ erDiagram
         int created_by_id FK
         datetime created_at
     }
-    fix_verification_matrix {
-        int id PK
-        int engagement_id FK
-        int finding_id FK
-        int round_no
-        string status
-        int verified_by_id FK
-        datetime verified_at
-        text notes
-        datetime created_at
-        datetime updated_at
-    }
     note_versions {
         int id PK
         int note_id FK
@@ -748,6 +736,8 @@ erDiagram
         int round_no
         string result
         date tested_at
+        date planned_at
+        text checklist
         text notes
         int tester_id FK
         datetime created_at
@@ -863,6 +853,21 @@ erDiagram
         int retention_days
         int download_count
         datetime last_downloaded_at
+        datetime created_at
+        datetime updated_at
+    }
+    fix_verification_matrix {
+        int id PK
+        int engagement_id FK
+        int finding_id FK
+        int round_no
+        string status
+        string verdict
+        text reason
+        int evidence_id FK
+        int verified_by_id FK
+        datetime verified_at
+        text notes
         datetime created_at
         datetime updated_at
     }
@@ -1007,9 +1012,6 @@ erDiagram
     findings ||--o{ finding_target_assets : "finding_id -> findings.id"
     scope_assets ||--o{ finding_target_assets : "scope_asset_id -> scope_assets.id"
     users ||--o{ finding_target_assets : "created_by_id -> users.id"
-    engagements ||--o{ fix_verification_matrix : "engagement_id -> engagements.id"
-    findings ||--o{ fix_verification_matrix : "finding_id -> findings.id"
-    users ||--o{ fix_verification_matrix : "verified_by_id -> users.id"
     notes ||--o{ note_versions : "note_id -> notes.id"
     users ||--o{ note_versions : "edited_by_id -> users.id"
     findings ||--o{ retests : "finding_id -> findings.id"
@@ -1039,6 +1041,10 @@ erDiagram
     users ||--o{ remediation_tickets : "assignee_id -> users.id"
     tickets ||--o{ ticket_slas : "ticket_id -> tickets.id"
     evidence ||--o{ evidence_vaults : "evidence_id -> evidence.id"
+    engagements ||--o{ fix_verification_matrix : "engagement_id -> engagements.id"
+    findings ||--o{ fix_verification_matrix : "finding_id -> findings.id"
+    evidence ||--o{ fix_verification_matrix : "evidence_id -> evidence.id"
+    users ||--o{ fix_verification_matrix : "verified_by_id -> users.id"
     remediation_tickets ||--o{ remediation_rounds : "remediation_ticket_id -> remediation_tickets.id"
     users ||--o{ remediation_rounds : "tester_id -> users.id"
     evidence_vaults ||--o{ evidence_vault_logs : "vault_id -> evidence_vaults.id"

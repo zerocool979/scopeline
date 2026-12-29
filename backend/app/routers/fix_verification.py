@@ -13,6 +13,7 @@ from ..deps import (
 )
 from ..models import (
     Engagement,
+    Evidence,
     Finding,
     FixVerificationMatrix,
     Ticket,
@@ -56,18 +57,27 @@ def create_fix_verification(
     f = db.query(Finding).filter(Finding.id == data.finding_id, Finding.engagement_id == eid).first()
     if not f:
         raise HTTPException(404, "Finding tidak ditemukan")
+    if data.evidence_id is not None:
+        ev = db.query(Evidence).filter(Evidence.id == data.evidence_id,
+                                       Evidence.finding_id == data.finding_id).first()
+        if not ev:
+            raise HTTPException(404, "Bukti tidak ditemukan pada temuan ini")
     v = FixVerificationMatrix(
         engagement_id=e.id,
         finding_id=data.finding_id,
         round_no=data.round_no,
         status=data.status,
+        verdict=data.verdict,
+        reason=data.reason,
+        evidence_id=data.evidence_id,
         verified_by_id=data.verified_by_id,
         verified_at=datetime.fromisoformat(data.verified_at) if data.verified_at else datetime.now(UTC).replace(tzinfo=None),
         notes=data.notes,
     )
     db.add(v)
     db.flush()
-    audit.log(db, user, "fix_verification_created", "fix_verification_matrix", v.id, f"finding {data.finding_id}")
+    audit.log(db, user, "fix_verification_created", "fix_verification_matrix", v.id,
+              f"finding {data.finding_id} verdict:{data.verdict or '-'}")
     db.commit()
     return FixVerificationMatrixOut.model_validate(v)
 
@@ -85,6 +95,11 @@ def update_fix_verification(
     if not v:
         raise HTTPException(404, "Fix verification tidak ditemukan")
     changes = data.model_dump(exclude_unset=True)
+    if changes.get("evidence_id") is not None:
+        ev = db.query(Evidence).filter(Evidence.id == changes["evidence_id"],
+                                       Evidence.finding_id == v.finding_id).first()
+        if not ev:
+            raise HTTPException(404, "Bukti tidak ditemukan pada temuan ini")
     for field, value in changes.items():
         if value is not None:
             if field in ("verified_at",) and value:

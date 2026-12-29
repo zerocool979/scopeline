@@ -191,6 +191,8 @@ di-import ke `main.py` tidak muncul di kontrak ini.
 | POST | `/api/engagements/{eid}/report-sections/{section}/approve` | `report_sections.approve_report_section` | report_sections | ReportSectionOut |
 | GET | `/api/engagements/{eid}/reports/{kind}/approvals` | `reports.report_approvals` | reports | - |
 | POST | `/api/engagements/{eid}/reports/{kind}/approve` | `reports.approve_report` | reports | - |
+| GET | `/api/engagements/{eid}/retest-delta` | `retest_planner.retest_delta` | retest_planner | - |
+| GET | `/api/engagements/{eid}/retest-plan` | `retest_planner.retest_plan` | retest_planner | - |
 | DELETE | `/api/engagements/{eid}/retests/{rt_id}` | `findings.delete_retest_legacy` | findings | - |
 | GET | `/api/engagements/{eid}/retests/{rt_id}` | `findings.get_retest_by_id` | findings | RetestOut |
 | GET | `/api/engagements/{eid}/review-checklists` | `review_checklist.list_review_checklists` | review_checklist | list |

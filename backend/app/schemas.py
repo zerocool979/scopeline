@@ -1,4 +1,5 @@
 from datetime import date, datetime
+import json
 from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -162,9 +163,26 @@ class ReviewIn(BaseModel):
     note: str = Field(default="", max_length=5000)
 
 
+class RetestChecklistItem(BaseModel):
+    item: str = Field(min_length=1, max_length=500)
+    done: bool = False
+
+    @classmethod
+    def coerce(cls, v: object) -> "RetestChecklistItem":
+        if isinstance(v, RetestChecklistItem):
+            return v
+        if isinstance(v, dict):
+            return cls(**v)
+        if isinstance(v, str):
+            return cls(item=v[:500], done=False)
+        raise ValueError("Item checklist tidak valid")
+
+
 class RetestIn(BaseModel):
     result: Literal["passed", "failed", "partial"]
     tested_at: date | None = None
+    planned_at: date | None = None
+    checklist: list[RetestChecklistItem] = Field(default_factory=list, max_length=50)
     notes: str = Field(default="", max_length=5000)
     round_no: int = Field(default=1, ge=1)
     tester_id: int | None = None
@@ -177,9 +195,25 @@ class RetestOut(BaseModel):
     round_no: int
     result: str
     tested_at: datetime | None
+    planned_at: date | None = None
+    checklist: list[RetestChecklistItem] = Field(default_factory=list)
     notes: str
     tester_id: int | None
     created_at: datetime
+
+    @field_validator("checklist", mode="before")
+    @classmethod
+    def _parse_checklist(cls, v: object) -> list:
+        if v is None or v == "":
+            return []
+        if isinstance(v, str):
+            try:
+                v = json.loads(v)
+            except (TypeError, ValueError):
+                return []
+        if not isinstance(v, list):
+            return []
+        return [RetestChecklistItem.coerce(item) for item in v]
 
 
 
@@ -1789,6 +1823,9 @@ class FixVerificationMatrixIn(BaseModel):
     finding_id: int
     round_no: int = Field(default=1, ge=1)
     status: str = Field(default="open", max_length=16)
+    verdict: Literal["passed", "failed", "partial", "regression", None] = None
+    reason: str = Field(default="", max_length=10000)
+    evidence_id: int | None = None
     verified_by_id: int | None = None
     verified_at: str | None = None
     notes: str = Field(default="", max_length=10000)
@@ -1798,6 +1835,9 @@ class FixVerificationMatrixUpdate(BaseModel):
     finding_id: int | None = None
     round_no: int | None = Field(default=None, ge=1)
     status: str | None = Field(default=None, max_length=16)
+    verdict: Literal["passed", "failed", "partial", "regression", None] = None
+    reason: str | None = Field(default=None, max_length=10000)
+    evidence_id: int | None = None
     verified_by_id: int | None = None
     verified_at: str | None = None
     notes: str | None = Field(default=None, max_length=10000)
@@ -1810,6 +1850,9 @@ class FixVerificationMatrixOut(BaseModel):
     finding_id: int
     round_no: int
     status: str
+    verdict: str | None = None
+    reason: str = ""
+    evidence_id: int | None = None
     verified_by_id: int | None
     verified_at: datetime | None
     notes: str
