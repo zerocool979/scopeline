@@ -2133,3 +2133,15 @@ class InvoiceUpdate(BaseModel):
     status: Literal["draft", "sent", "paid", "cancelled"] | None = None
     due_date: date | None = None
     notes: str | None = Field(default=None, max_length=20000)
+
+
+# ---------- Tahap 12: Platform ----------
+
+class FeatureFlagIn(BaseModel):
+    enabled: bool
+    description: str = Field(default="", max_length=500)
+
+
+class TenantIn(BaseModel):
+    name: str = Field(default="", max_length=200)
+    slug: str = Field(min_length=1, max_length=64)

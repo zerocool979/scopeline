@@ -112,6 +112,7 @@ class Engagement(Base):
     roe_head_approved_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     roe_head_approved_at = Column(DateTime, nullable=True)
     program_id = Column(Integer, nullable=True, index=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
     status = Column(String(16), default="draft", nullable=False, index=True)
     brand_name = Column(String(120), default="", nullable=False)
     brand_color = Column(String(16), default="", nullable=False)
@@ -734,6 +735,39 @@ class Invoice(Base):
     notes = Column(Text, default="", nullable=False)
 
     contract = relationship("Contract", back_populates="invoices")
+
+
+class Tenant(Base):
+    """Organisasi penyewa (multi-tenancy shared schema dengan tenant_id)."""
+    __tablename__ = "tenants"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(200), nullable=False)
+    slug = Column(String(64), nullable=False, unique=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+
+class FeatureFlag(Base):
+    """Feature flag untuk peluncuran bertahap."""
+    __tablename__ = "feature_flags"
+    id = Column(Integer, primary_key=True)
+    key = Column(String(64), nullable=False, unique=True)
+    enabled = Column(Boolean, default=False, nullable=False)
+    description = Column(String(500), default="", nullable=False)
+    updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class BackupRecord(Base):
+    """Metadata snapshot backup (checksum + path), dibuat oleh backup job."""
+    __tablename__ = "backup_records"
+    id = Column(Integer, primary_key=True)
+    kind = Column(String(24), default="snapshot", nullable=False)
+    path = Column(String(500), nullable=False)
+    checksum_sha256 = Column(String(64), nullable=False)
+    size_bytes = Column(Integer, default=0, nullable=False)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
 
 
 class DashboardView(Base):

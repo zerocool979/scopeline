@@ -25,6 +25,13 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+    tenants {
+        int id PK
+        string name
+        string slug
+        bool is_active
+        datetime created_at
+    }
     users {
         int id PK
         string username
@@ -51,6 +58,15 @@ erDiagram
         datetime revoked_at
         datetime last_used_at
     }
+    backup_records {
+        int id PK
+        string kind
+        string path
+        string checksum_sha256
+        int size_bytes
+        int created_by_id FK
+        datetime created_at
+    }
     direct_messages {
         int id PK
         string conversation_id
@@ -76,6 +92,7 @@ erDiagram
         int roe_head_approved_by_id FK
         datetime roe_head_approved_at
         int program_id
+        int tenant_id FK
         string status
         string brand_name
         string brand_color
@@ -83,6 +100,14 @@ erDiagram
         string classification
         int created_by_id FK
         datetime created_at
+    }
+    feature_flags {
+        int id PK
+        string key
+        bool enabled
+        string description
+        int updated_by_id FK
+        datetime updated_at
     }
     finding_templates {
         int id PK
@@ -1024,12 +1049,15 @@ erDiagram
     }
     users ||--o{ api_tokens : "user_id -> users.id"
     users ||--o{ api_tokens : "created_by_id -> users.id"
+    users ||--o{ backup_records : "created_by_id -> users.id"
     users ||--o{ direct_messages : "sender_id -> users.id"
     users ||--o{ direct_messages : "recipient_id -> users.id"
     users ||--o{ engagements : "roe_approved_by_id -> users.id"
     users ||--o{ engagements : "roe_project_manager_approved_by_id -> users.id"
     users ||--o{ engagements : "roe_head_approved_by_id -> users.id"
+    tenants ||--o{ engagements : "tenant_id -> tenants.id"
     users ||--o{ engagements : "created_by_id -> users.id"
+    users ||--o{ feature_flags : "updated_by_id -> users.id"
     users ||--o{ finding_templates : "created_by_id -> users.id"
     users ||--o{ note_templates : "updated_by_id -> users.id"
     users ||--o{ notification_digests : "user_id -> users.id"

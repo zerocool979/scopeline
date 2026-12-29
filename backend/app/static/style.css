@@ -792,3 +792,11 @@ progress { width: 100%; max-width: 8rem; height: 8px; border: 0; border-radius: 
 progress::-webkit-progress-bar { background: var(--color-panel3); border-radius: 999px; }
 progress::-webkit-progress-value { background: var(--color-lime); border-radius: 999px; }
 progress::-moz-progress-bar { background: var(--color-lime); border-radius: 999px; }
+
+/* ---------- command palette (⌘K) ---------- */
+.palette-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 90; display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; }
+.palette { background: var(--bg, #0b0f14); border: 1px solid var(--border, #223); border-radius: 12px; width: min(560px, 92vw); padding: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.palette input { width: 100%; margin-bottom: 8px; }
+.palette-list { max-height: 50vh; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.palette-item { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; }
+.palette-item:hover { border-color: var(--border, #334); background: rgba(128,128,128,.08); }

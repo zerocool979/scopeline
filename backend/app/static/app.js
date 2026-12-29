@@ -190,6 +190,51 @@ function layout(active, ...content) {
         h('button', {type: 'button', class: 'back-to-top', onclick: () => window.scrollTo({top: 0, behavior: 'smooth'})}, 'Kembali ke atas'))))];
 }
 function mount(nodes) { $app.replaceChildren(...[].concat(nodes)); }
+
+// ---------- command palette (⌘K / Ctrl+K) ----------
+let paletteEl = null;
+function closePalette() { if (paletteEl) { paletteEl.remove(); paletteEl = null; } }
+async function openPalette() {
+  if (paletteEl) { closePalette(); return; }
+  const input = h('input', {id: 'palette-input', placeholder: 'Ke halaman / cari temuan & tiket…', 'aria-label': 'Pencarian cepat'});
+  const list = h('div', {class: 'palette-list', role: 'listbox'});
+  const pages = [
+    ['#/engagements', 'Engagement'], ['#/tickets', 'Tiket'], ['#/assignments', 'Penugasan'],
+    ['#/notifications', 'Notifikasi'], ['#/availability', 'Ketersediaan'],
+    ...((isStaff() || state.user.role === 'reviewer') ? [['#/programs', 'Program'], ['#/audit', 'Log Audit']] : []),
+    ...((isStaff() || canManageReportTemplates()) ? [['#/templates', 'Templat']] : []),
+    ...(state.user.role === 'admin' ? [['#/users', 'Pengguna']] : []),
+  ];
+  let findings = [];
+  try {
+    const engs = await api('/engagements');
+    for (const e of engs.slice(0, 5)) {
+      const rows = await api(`/engagements/${e.id}/findings?limit=100`).catch(() => []);
+      findings = findings.concat(rows.map(f => ({hash: '#/findings/' + f.id, label: `${f.code} ${f.title}`, sub: e.name})));
+    }
+  } catch (_) {}
+  const render = () => {
+    const q = input.value.trim().toLowerCase();
+    const pageHits = pages.filter(([hash, label]) => !q || label.toLowerCase().includes(q));
+    const fHits = findings.filter(f => !q || f.label.toLowerCase().includes(q)).slice(0, 6);
+    list.replaceChildren(
+      ...pageHits.map(([hash, label]) => h('button', {class: 'palette-item', onclick: () => { closePalette(); location.hash = hash; }},
+        h('span', {}, label), h('span', {class: 'muted'}, 'Halaman'))),
+      ...fHits.map(f => h('button', {class: 'palette-item', onclick: () => { closePalette(); location.hash = f.hash; }},
+        h('span', {}, f.label), h('span', {class: 'muted'}, f.sub))));
+    if (!pageHits.length && !fHits.length) list.replaceChildren(h('p', {class: 'muted'}, 'Tidak ada hasil.'));
+  };
+  input.addEventListener('input', render);
+  input.addEventListener('keydown', ev => { if (ev.key === 'Escape') closePalette(); });
+  paletteEl = h('div', {class: 'palette-overlay', onclick: ev => { if (ev.target === paletteEl) closePalette(); }},
+    h('div', {class: 'palette', role: 'dialog', 'aria-label': 'Command palette'}, input, list));
+  document.body.append(paletteEl);
+  input.focus();
+  render();
+}
+document.addEventListener('keydown', ev => {
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); openPalette(); }
+});
 function toggleNotifications() { location.hash = '#/notifications'; }
 async function refreshNotificationBadge() {
   if (!state.token) return;

@@ -8,7 +8,7 @@ dan index mengikuti migrasi/model aktual.
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d07c4a0>` | NO | - | ix_audit_log_created_at |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111b7ca40>` | NO | - | ix_audit_log_created_at |
 | `user_id` | `INTEGER` | YES | `-` | NO | - | - |
 | `username` | `VARCHAR(64)` | NO | `-` | NO | - | - |
 | `action` | `VARCHAR(64)` | NO | `-` | NO | - | - |
@@ -26,8 +26,20 @@ dan index mengikuti migrasi/model aktual.
 | `name` | `VARCHAR(100)` | NO | `-` | NO | - | ix_skills_name |
 | `category` | `VARCHAR(50)` | NO | `` | NO | - | - |
 | `description` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d1585e0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d158680>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111c54ae0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111c54b80>` | NO | - | - |
+
+## `tenants`
+
+| Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
+|---|---|---|---|---|---|---|
+| `id` | `INTEGER` | NO | `-` | YES | - | - |
+| `name` | `VARCHAR(200)` | NO | `-` | NO | - | - |
+| `slug` | `VARCHAR(64)` | NO | `-` | NO | - | - |
+| `is_active` | `BOOLEAN` | NO | `True` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111e79620>` | NO | - | - |
+
+Unique constraints: slug
 
 ## `users`
 
@@ -44,7 +56,7 @@ dan index mengikuti migrasi/model aktual.
 | `totp_secret` | `VARCHAR(255)` | YES | `-` | NO | - | - |
 | `totp_enabled` | `BOOLEAN` | NO | `False` | NO | - | - |
 | `token_version` | `INTEGER` | NO | `0` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10cfcb600>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ac77e0>` | NO | - | - |
 
 ## `api_tokens`
 
@@ -56,12 +68,24 @@ dan index mengikuti migrasi/model aktual.
 | `name` | `VARCHAR(120)` | NO | `` | NO | - | - |
 | `scopes` | `VARCHAR(500)` | NO | `` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d350220>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111e4c720>` | NO | - | - |
 | `expires_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `revoked_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `last_used_at` | `DATETIME` | YES | `-` | NO | - | - |
 
 Unique constraints: token_hash
+
+## `backup_records`
+
+| Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
+|---|---|---|---|---|---|---|
+| `id` | `INTEGER` | NO | `-` | YES | - | - |
+| `kind` | `VARCHAR(24)` | NO | `snapshot` | NO | - | - |
+| `path` | `VARCHAR(500)` | NO | `-` | NO | - | - |
+| `checksum_sha256` | `VARCHAR(64)` | NO | `-` | NO | - | - |
+| `size_bytes` | `INTEGER` | NO | `0` | NO | - | - |
+| `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111e7b380>` | NO | - | - |
 
 ## `direct_messages`
 
@@ -73,7 +97,7 @@ Unique constraints: token_hash
 | `recipient_id` | `INTEGER` | NO | `-` | NO | `users.id` / NO ACTION | ix_direct_messages_recipient_id |
 | `body` | `TEXT` | NO | `-` | NO | - | - |
 | `read_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d555300>` | NO | - | ix_direct_messages_created_at, ix_direct_messages_conversation |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x11207c2c0>` | NO | - | ix_direct_messages_conversation, ix_direct_messages_created_at |
 
 ## `engagements`
 
@@ -94,13 +118,27 @@ Unique constraints: token_hash
 | `roe_head_approved_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `roe_head_approved_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `program_id` | `INTEGER` | YES | `-` | NO | - | ix_engagements_program_id |
+| `tenant_id` | `INTEGER` | YES | `-` | NO | `tenants.id` / SET NULL | ix_engagements_tenant_id |
 | `status` | `VARCHAR(16)` | NO | `draft` | NO | - | ix_engagements_status |
 | `brand_name` | `VARCHAR(120)` | NO | `` | NO | - | - |
 | `brand_color` | `VARCHAR(16)` | NO | `` | NO | - | - |
 | `brand_logo` | `VARCHAR(500)` | NO | `` | NO | - | - |
 | `classification` | `VARCHAR(16)` | NO | `confidential` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10cff2480>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111aee7a0>` | NO | - | - |
+
+## `feature_flags`
+
+| Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
+|---|---|---|---|---|---|---|
+| `id` | `INTEGER` | NO | `-` | YES | - | - |
+| `key` | `VARCHAR(64)` | NO | `-` | NO | - | - |
+| `enabled` | `BOOLEAN` | NO | `False` | NO | - | - |
+| `description` | `VARCHAR(500)` | NO | `` | NO | - | - |
+| `updated_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111e7a520>` | NO | - | - |
+
+Unique constraints: key
 
 ## `finding_templates`
 
@@ -120,7 +158,7 @@ Unique constraints: token_hash
 | `family_id` | `INTEGER` | YES | `-` | NO | - | - |
 | `is_latest` | `BOOLEAN` | NO | `True` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | YES | `<function utcnow at 0x10d053060>` | NO | - | - |
+| `created_at` | `DATETIME` | YES | `<function utcnow at 0x111b4f600>` | NO | - | - |
 
 ## `note_templates`
 
@@ -131,8 +169,8 @@ Unique constraints: token_hash
 | `content` | `TEXT` | NO | `` | NO | - | - |
 | `is_default` | `BOOLEAN` | NO | `False` | NO | - | - |
 | `updated_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d07d6c0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d07d760>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111b7dc60>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111b7dd00>` | NO | - | - |
 
 Unique constraints: name
 
@@ -146,21 +184,21 @@ Unique constraints: name
 | `digest_date` | `DATE` | NO | `-` | NO | - | ix_notification_digests_user_date |
 | `notification_count` | `INTEGER` | NO | `0` | NO | - | - |
 | `sent_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d574fe0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x11207ff60>` | NO | - | - |
 
 ## `notification_preferences`
 
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `user_id` | `INTEGER` | NO | `-` | NO | `users.id` / CASCADE | ix_notification_preferences_user, ix_notification_preferences_user_id |
+| `user_id` | `INTEGER` | NO | `-` | NO | `users.id` / CASCADE | ix_notification_preferences_user_id, ix_notification_preferences_user |
 | `kind` | `VARCHAR(24)` | NO | `-` | NO | - | - |
 | `channel` | `VARCHAR(24)` | NO | `in_app` | NO | - | - |
 | `enabled` | `BOOLEAN` | NO | `True` | NO | - | - |
 | `dnd_start` | `VARCHAR(5)` | NO | `` | NO | - | - |
 | `dnd_end` | `VARCHAR(5)` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d557ce0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d557d80>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x11207eca0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x11207ed40>` | NO | - | - |
 
 ## `notifications`
 
@@ -176,7 +214,7 @@ Unique constraints: name
 | `entity_id` | `INTEGER` | YES | `-` | NO | - | - |
 | `link` | `VARCHAR(255)` | NO | `` | NO | - | - |
 | `read_at` | `DATETIME` | YES | `-` | NO | - | ix_notifications_read_at |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d182ca0>` | NO | - | ix_notifications_created_at |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111dff1a0>` | NO | - | ix_notifications_created_at |
 
 ## `programs`
 
@@ -191,8 +229,8 @@ Unique constraints: name
 | `end_date` | `DATE` | NO | `-` | NO | - | - |
 | `status` | `VARCHAR(16)` | NO | `planning` | NO | - | ix_programs_status |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d486340>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d4863e0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111fa93a0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111fa9440>` | NO | - | - |
 
 ## `report_templates`
 
@@ -207,7 +245,7 @@ Unique constraints: name
 | `size` | `INTEGER` | NO | `-` | NO | - | - |
 | `data` | `BLOB` | NO | `-` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d0e76a0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111bd7ba0>` | NO | - | - |
 | `activated_at` | `DATETIME` | YES | `-` | NO | - | - |
 
 Unique constraints: kind, version
@@ -227,7 +265,7 @@ Unique constraints: kind, version
 | `signed_hash` | `VARCHAR(64)` | NO | `` | NO | - | - |
 | `signed_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `reviewer_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d3db2e0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ef63e0>` | NO | - | - |
 
 ## `tester_unavailability`
 
@@ -240,8 +278,8 @@ Unique constraints: kind, version
 | `period_type` | `VARCHAR(24)` | NO | `other` | NO | - | - |
 | `reason` | `TEXT` | NO | `` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d0245e0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d024680>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111b24ae0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111b24b80>` | NO | - | - |
 
 ## `user_skills`
 
@@ -251,7 +289,7 @@ Unique constraints: kind, version
 | `user_id` | `INTEGER` | NO | `-` | NO | `users.id` / CASCADE | ix_user_skills_user_id |
 | `skill_id` | `INTEGER` | NO | `-` | NO | `skills.id` / CASCADE | ix_user_skills_skill_id |
 | `proficiency` | `VARCHAR(20)` | NO | `intermediate` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d1596c0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111c55bc0>` | NO | - | - |
 
 Unique constraints: user_id, skill_id
 
@@ -260,7 +298,7 @@ Unique constraints: user_id, skill_id
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_approval_delegations_engagement_id, ix_approval_delegations_engagement |
+| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_approval_delegations_engagement, ix_approval_delegations_engagement_id |
 | `delegator_id` | `INTEGER` | NO | `-` | NO | `users.id` / NO ACTION | ix_approval_delegations_delegator_id |
 | `delegatee_id` | `INTEGER` | NO | `-` | NO | `users.id` / NO ACTION | ix_approval_delegations_delegatee_id |
 | `delegation_type` | `VARCHAR(32)` | NO | `-` | NO | - | - |
@@ -269,8 +307,8 @@ Unique constraints: user_id, skill_id
 | `is_active` | `BOOLEAN` | NO | `True` | NO | - | - |
 | `reason` | `TEXT` | NO | `` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d180f40>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d180fe0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111dfd440>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111dfd4e0>` | NO | - | - |
 
 ## `assignment_histories`
 
@@ -286,7 +324,7 @@ Unique constraints: user_id, skill_id
 | `to_assignee_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `actor_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `handover_note` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d64c720>` | NO | - | ix_assignment_histories_engagement |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x11215b6a0>` | NO | - | ix_assignment_histories_engagement |
 
 ## `assignments`
 
@@ -303,8 +341,8 @@ Unique constraints: user_id, skill_id
 | `capacity_pct` | `INTEGER` | NO | `100` | NO | - | - |
 | `due_date` | `DATE` | YES | `-` | NO | - | - |
 | `handover_note` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d132ac0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d132b60>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111c36fc0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111c37060>` | NO | - | - |
 
 ## `auto_bot_notifications`
 
@@ -320,7 +358,7 @@ Unique constraints: user_id, skill_id
 | `entity_id` | `INTEGER` | YES | `-` | NO | - | - |
 | `delivered` | `BOOLEAN` | NO | `False` | NO | - | - |
 | `delivered_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d556840>` | NO | - | ix_auto_bot_notifications_created_at, ix_auto_bot_notifications_channel |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x11207d800>` | NO | - | ix_auto_bot_notifications_created_at, ix_auto_bot_notifications_channel |
 
 ## `board_columns`
 
@@ -334,15 +372,15 @@ Unique constraints: user_id, skill_id
 | `position` | `INTEGER` | NO | `0` | NO | - | - |
 | `swimlane_role` | `VARCHAR(32)` | NO | `` | NO | - | - |
 | `swimlane_asset` | `VARCHAR(200)` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d4adbc0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d4adc60>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111fccc20>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111fcccc0>` | NO | - | - |
 
 ## `change_requests`
 
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_change_requests_engagement_id, ix_change_requests_engagement_status |
+| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_change_requests_engagement_status, ix_change_requests_engagement_id |
 | `title` | `VARCHAR(200)` | NO | `-` | NO | - | - |
 | `description` | `TEXT` | NO | `` | NO | - | - |
 | `scope_before` | `TEXT` | NO | `` | NO | - | - |
@@ -355,8 +393,8 @@ Unique constraints: user_id, skill_id
 | `approved_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `approved_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `rejection_reason` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d42ce00>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d42cea0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111f2fe20>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111f2fec0>` | NO | - | - |
 
 ## `channels`
 
@@ -367,7 +405,7 @@ Unique constraints: user_id, skill_id
 | `name` | `VARCHAR(100)` | NO | `-` | NO | - | - |
 | `type` | `VARCHAR(16)` | NO | `general` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d3fe520>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111f2d580>` | NO | - | - |
 
 ## `client_portal_tokens`
 
@@ -380,7 +418,7 @@ Unique constraints: user_id, skill_id
 | `kind` | `VARCHAR(16)` | NO | `viewer` | NO | - | - |
 | `scope_findings` | `TEXT` | NO | `` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d0a7880>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ba3ce0>` | NO | - | - |
 | `expires_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `revoked_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `last_used_at` | `DATETIME` | YES | `-` | NO | - | - |
@@ -402,8 +440,8 @@ Unique constraints: token_hash
 | `resolved` | `BOOLEAN` | NO | `False` | NO | - | - |
 | `resolved_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `edited_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d130d60>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d130e00>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111c35260>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111c35300>` | NO | - | - |
 
 ## `contracts`
 
@@ -421,8 +459,8 @@ Unique constraints: token_hash
 | `status` | `VARCHAR(16)` | NO | `active` | NO | - | ix_contracts_status |
 | `notes` | `TEXT` | NO | `` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d351620>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d3516c0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111e4db20>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111e4dbc0>` | NO | - | - |
 
 ## `dashboard_views`
 
@@ -433,8 +471,8 @@ Unique constraints: token_hash
 | `engagement_id` | `INTEGER` | YES | `-` | NO | `engagements.id` / CASCADE | - |
 | `name` | `VARCHAR(120)` | NO | `` | NO | - | - |
 | `widgets` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d37d1c0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d37d260>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ea82c0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111ea8360>` | NO | - | - |
 
 ## `decision_logs`
 
@@ -449,7 +487,7 @@ Unique constraints: token_hash
 | `status` | `VARCHAR(16)` | NO | `proposed` | NO | - | ix_decision_logs_status |
 | `supersedes_id` | `INTEGER` | YES | `-` | NO | `decision_logs.id` / SET NULL | ix_decision_logs_supersedes_id |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d3d9c60>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ef4d60>` | NO | - | - |
 
 ## `engagement_members`
 
@@ -461,7 +499,7 @@ Unique constraints: token_hash
 | `conflict_override_reason` | `TEXT` | NO | `` | NO | - | - |
 | `conflict_details` | `TEXT` | NO | `` | NO | - | - |
 | `added_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `added_at` | `DATETIME` | YES | `<function utcnow at 0x10cfcb240>` | NO | - | - |
+| `added_at` | `DATETIME` | YES | `<function utcnow at 0x111ac7420>` | NO | - | - |
 
 ## `engagement_phase_gates`
 
@@ -474,8 +512,8 @@ Unique constraints: token_hash
 | `approved_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `approved_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `block_reason` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d4af060>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d4af100>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111fce020>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111fce0c0>` | NO | - | - |
 
 Unique constraints: engagement_id, phase
 
@@ -504,8 +542,8 @@ Unique constraints: engagement_id, phase
 | `review_note` | `TEXT` | NO | `` | NO | - | - |
 | `due_date` | `DATE` | YES | `-` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d025b20>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d025bc0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111b26020>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111b260c0>` | NO | - | - |
 | `poc_steps` | `TEXT` | NO | `` | NO | - | - |
 | `poc_request` | `TEXT` | NO | `` | NO | - | - |
 | `poc_response` | `TEXT` | NO | `` | NO | - | - |
@@ -530,8 +568,8 @@ Unique constraints: engagement_id, number
 | `status` | `VARCHAR(16)` | NO | `todo` | NO | - | ix_kickoff_items_status |
 | `evidence_file` | `VARCHAR(255)` | NO | `` | NO | - | - |
 | `version` | `INTEGER` | NO | `1` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d324360>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d324400>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111e20860>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111e20900>` | NO | - | - |
 
 ## `meeting_schedules`
 
@@ -545,20 +583,20 @@ Unique constraints: engagement_id, number
 | `next_meeting_date` | `DATE` | YES | `-` | NO | - | - |
 | `is_active` | `BOOLEAN` | NO | `True` | NO | - | ix_meeting_schedules_is_active |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d3aa0c0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d3aa160>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ed51c0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111ed5260>` | NO | - | - |
 
 ## `milestones`
 
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_milestones_engagement_status, ix_milestones_engagement_id |
+| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_milestones_engagement_id, ix_milestones_engagement_status |
 | `name` | `VARCHAR(200)` | NO | `-` | NO | - | - |
 | `phase` | `VARCHAR(32)` | NO | `-` | NO | - | - |
 | `start_date` | `DATE` | NO | `-` | NO | - | - |
 | `end_date` | `DATE` | NO | `-` | NO | - | - |
-| `status` | `VARCHAR(16)` | NO | `pending` | NO | - | ix_milestones_status, ix_milestones_engagement_status |
+| `status` | `VARCHAR(16)` | NO | `pending` | NO | - | ix_milestones_engagement_status, ix_milestones_status |
 | `depends_on_id` | `INTEGER` | YES | `-` | NO | `milestones.id` / SET NULL | ix_milestones_depends_on_id |
 | `owner_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `gate_required` | `BOOLEAN` | NO | `True` | NO | - | - |
@@ -566,8 +604,8 @@ Unique constraints: engagement_id, number
 | `gate_approved_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `gate_approved_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `description` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d487d80>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d487e20>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111faade0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111faae80>` | NO | - | - |
 
 ## `mom_templates`
 
@@ -581,8 +619,8 @@ Unique constraints: engagement_id, number
 | `version` | `INTEGER` | NO | `-` | NO | - | - |
 | `status` | `VARCHAR(16)` | NO | `draft` | NO | - | ix_mom_templates_status |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d3a87c0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d3a8860>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111eab920>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111eab9c0>` | NO | - | - |
 
 Unique constraints: name, version
 
@@ -602,8 +640,8 @@ Unique constraints: name, version
 | `status` | `VARCHAR(16)` | NO | `draft` | NO | - | ix_moms_status |
 | `version` | `INTEGER` | NO | `1` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d37e480>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d37e520>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ea9580>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111ea9620>` | NO | - | - |
 | `published_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `pm_approved_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `pm_approved_at` | `DATETIME` | YES | `-` | NO | - | - |
@@ -621,8 +659,8 @@ Unique constraints: name, version
 | `title` | `VARCHAR(200)` | NO | `-` | NO | - | - |
 | `content` | `TEXT` | NO | `` | NO | - | - |
 | `version` | `INTEGER` | NO | `1` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d07e7a0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d07e840>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111b7ed40>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111b7ede0>` | NO | - | - |
 | `updated_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 
 ## `notification_deliveries`
@@ -630,7 +668,7 @@ Unique constraints: name, version
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `notification_id` | `INTEGER` | NO | `-` | NO | `notifications.id` / CASCADE | ix_notification_deliveries_notification_id, ix_notification_deliveries_notification |
+| `notification_id` | `INTEGER` | NO | `-` | NO | `notifications.id` / CASCADE | ix_notification_deliveries_notification, ix_notification_deliveries_notification_id |
 | `user_id` | `INTEGER` | NO | `-` | NO | `users.id` / CASCADE | ix_notification_deliveries_user_id |
 | `channel` | `VARCHAR(24)` | NO | `-` | NO | - | - |
 | `target` | `VARCHAR(255)` | NO | `` | NO | - | - |
@@ -640,34 +678,34 @@ Unique constraints: name, version
 | `attempts` | `INTEGER` | NO | `1` | NO | - | - |
 | `last_error` | `TEXT` | NO | `` | NO | - | - |
 | `sent_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d577100>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d5771a0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x1120a60c0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x1120a6160>` | NO | - | - |
 
 ## `notification_escalations`
 
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `notification_id` | `INTEGER` | NO | `-` | NO | `notifications.id` / CASCADE | ix_notification_escalations_notification, ix_notification_escalations_notification_id |
+| `notification_id` | `INTEGER` | NO | `-` | NO | `notifications.id` / CASCADE | ix_notification_escalations_notification_id, ix_notification_escalations_notification |
 | `escalation_level` | `INTEGER` | NO | `0` | NO | - | - |
 | `escalated_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `resolved_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d576020>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x1120a4fe0>` | NO | - | - |
 
 ## `oncall_shifts`
 
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_oncall_shifts_engagement_id, ix_oncall_shifts_engagement_start |
+| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_oncall_shifts_engagement_start, ix_oncall_shifts_engagement_id |
 | `user_id` | `INTEGER` | NO | `-` | NO | `users.id` / NO ACTION | ix_oncall_shifts_user_id |
 | `role_label` | `VARCHAR(64)` | NO | `` | NO | - | - |
 | `start_at` | `DATETIME` | NO | `-` | NO | - | ix_oncall_shifts_engagement_start |
 | `end_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `note` | `TEXT` | NO | `` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d62eb60>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d62ec00>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x112159b20>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x112159bc0>` | NO | - | - |
 
 ## `published_reports`
 
@@ -679,7 +717,7 @@ Unique constraints: name, version
 | `fingerprint` | `VARCHAR(64)` | NO | `-` | NO | - | - |
 | `checksum_sha256` | `VARCHAR(64)` | NO | `-` | NO | - | - |
 | `published_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `published_at` | `DATETIME` | NO | `<function utcnow at 0x10d0a6340>` | NO | - | - |
+| `published_at` | `DATETIME` | NO | `<function utcnow at 0x111ba27a0>` | NO | - | - |
 
 ## `report_approvals`
 
@@ -691,7 +729,7 @@ Unique constraints: name, version
 | `approver_role` | `VARCHAR(16)` | NO | `-` | NO | - | - |
 | `approved_by_id` | `INTEGER` | NO | `-` | NO | `users.id` / NO ACTION | - |
 | `fingerprint` | `VARCHAR(64)` | NO | `-` | NO | - | - |
-| `approved_at` | `DATETIME` | NO | `<function utcnow at 0x10d0a5120>` | NO | - | - |
+| `approved_at` | `DATETIME` | NO | `<function utcnow at 0x111ba1580>` | NO | - | - |
 
 Unique constraints: engagement_id, kind, approver_role
 
@@ -710,8 +748,8 @@ Unique constraints: engagement_id, kind, approver_role
 | `published_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `updated_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d3fcae0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d3fcb80>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ef7b00>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111ef7ba0>` | NO | - | - |
 
 ## `report_share_links`
 
@@ -729,7 +767,7 @@ Unique constraints: engagement_id, kind, approver_role
 | `revoked_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `last_downloaded_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d10cae0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111c00fe0>` | NO | - | - |
 
 ## `review_checklists`
 
@@ -746,8 +784,8 @@ Unique constraints: engagement_id, kind, approver_role
 | `notes` | `TEXT` | NO | `` | NO | - | - |
 | `checked_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `checked_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d5279c0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d527a60>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x112052980>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x112052a20>` | NO | - | - |
 
 ## `review_queues`
 
@@ -756,14 +794,14 @@ Unique constraints: engagement_id, kind, approver_role
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
 | `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_review_queues_engagement_id |
 | `entity_type` | `VARCHAR(24)` | NO | `-` | NO | - | ix_review_queues_entity |
-| `entity_id` | `INTEGER` | NO | `-` | NO | - | ix_review_queues_entity, ix_review_queues_entity_id |
+| `entity_id` | `INTEGER` | NO | `-` | NO | - | ix_review_queues_entity_id, ix_review_queues_entity |
 | `reviewer_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `status` | `VARCHAR(16)` | NO | `pending` | NO | - | ix_review_queues_status |
 | `priority` | `VARCHAR(16)` | NO | `medium` | NO | - | - |
 | `age_days` | `INTEGER` | NO | `0` | NO | - | - |
 | `review_round` | `INTEGER` | NO | `1` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d5240e0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d524180>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x11202b060>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x11202b100>` | NO | - | - |
 
 ## `review_suggestions`
 
@@ -782,23 +820,23 @@ Unique constraints: engagement_id, kind, approver_role
 | `reviewed_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `reviewed_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `review_note` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d525a80>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d525b20>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x112050a40>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x112050ae0>` | NO | - | - |
 
 ## `roe_rules`
 
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_roe_rules_engagement_id, ix_roe_rules_engagement |
+| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_roe_rules_engagement, ix_roe_rules_engagement_id |
 | `active_hours` | `TEXT` | NO | `` | NO | - | - |
 | `ip_allowlist` | `TEXT` | NO | `` | NO | - | - |
 | `prohibited_targets` | `TEXT` | NO | `` | NO | - | - |
 | `auto_enforcement` | `BOOLEAN` | NO | `False` | NO | - | - |
 | `version` | `INTEGER` | NO | `1` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d44b740>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d44b7e0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111f8a7a0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111f8a840>` | NO | - | - |
 
 ## `scope_assets`
 
@@ -811,8 +849,8 @@ Unique constraints: engagement_id, kind, approver_role
 | `in_scope` | `BOOLEAN` | NO | `True` | NO | - | ix_scope_assets_engagement_in_scope |
 | `notes` | `TEXT` | NO | `` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d448900>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d4489a0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111f539c0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111f53a60>` | NO | - | - |
 
 Unique constraints: engagement_id, asset_type, value
 
@@ -829,8 +867,8 @@ Unique constraints: engagement_id, asset_type, value
 | `breach_action` | `VARCHAR(16)` | NO | `notify` | NO | - | - |
 | `escalate_to_role` | `VARCHAR(16)` | NO | `lead` | NO | - | - |
 | `is_active` | `BOOLEAN` | NO | `True` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d4cdf80>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d4ce020>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ffcf40>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111ffcfe0>` | NO | - | - |
 
 Unique constraints: engagement_id, ticket_type, priority
 
@@ -839,22 +877,22 @@ Unique constraints: engagement_id, ticket_type, priority
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_stakeholders_engagement_role, ix_stakeholders_engagement_id |
+| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_stakeholders_engagement_id, ix_stakeholders_engagement_role |
 | `user_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `name` | `VARCHAR(200)` | NO | `-` | NO | - | - |
 | `role` | `VARCHAR(32)` | NO | `-` | NO | - | ix_stakeholders_engagement_role |
 | `raci` | `VARCHAR(16)` | NO | `-` | NO | - | - |
 | `email` | `VARCHAR(200)` | NO | `` | NO | - | - |
 | `phone` | `VARCHAR(50)` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d484e00>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d484ea0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111f8be20>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111f8bec0>` | NO | - | - |
 
 ## `substitutions`
 
 | Kolom | Tipe | Null | Default | PK | FK / On Delete | Index |
 |---|---|---|---|---|---|---|
 | `id` | `INTEGER` | NO | `-` | YES | - | - |
-| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_substitutions_engagement_id, ix_substitutions_engagement |
+| `engagement_id` | `INTEGER` | NO | `-` | NO | `engagements.id` / CASCADE | ix_substitutions_engagement, ix_substitutions_engagement_id |
 | `original_owner_id` | `INTEGER` | NO | `-` | NO | `users.id` / NO ACTION | ix_substitutions_original_owner_id |
 | `substitute_owner_id` | `INTEGER` | NO | `-` | NO | `users.id` / NO ACTION | ix_substitutions_substitute_owner_id |
 | `assignable_type` | `VARCHAR(24)` | NO | `-` | NO | - | - |
@@ -864,8 +902,8 @@ Unique constraints: engagement_id, ticket_type, priority
 | `end_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `is_active` | `BOOLEAN` | NO | `True` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d15ade0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d15ae80>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111c572e0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111c57380>` | NO | - | - |
 
 ## `ticket_templates`
 
@@ -883,8 +921,8 @@ Unique constraints: engagement_id, ticket_type, priority
 | `last_generated_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `status` | `VARCHAR(16)` | NO | `active` | NO | - | ix_ticket_templates_status |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d504cc0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d504d60>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111fffc40>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111fffce0>` | NO | - | - |
 
 ## `ticket_workflows`
 
@@ -899,8 +937,8 @@ Unique constraints: engagement_id, ticket_type, priority
 | `condition_reason_required` | `BOOLEAN` | NO | `False` | NO | - | - |
 | `status` | `VARCHAR(16)` | NO | `active` | NO | - | ix_ticket_workflows_status |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d4cc860>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d4cc900>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111fcf7e0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111fcf880>` | NO | - | - |
 
 Unique constraints: engagement_id, from_status, to_status
 
@@ -915,7 +953,7 @@ Unique constraints: engagement_id, from_status, to_status
 | `events` | `TEXT` | NO | `` | NO | - | - |
 | `active` | `BOOLEAN` | NO | `True` | NO | - | - |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d325b20>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111e22020>` | NO | - | - |
 
 ## `worklogs`
 
@@ -932,8 +970,8 @@ Unique constraints: engagement_id, from_status, to_status
 | `stopped_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `duration_minutes` | `INTEGER` | NO | `0` | NO | - | - |
 | `is_billable` | `BOOLEAN` | NO | `True` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d506700>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d5067a0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x1120296c0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x112029760>` | NO | - | - |
 
 ## `assets`
 
@@ -950,8 +988,8 @@ Unique constraints: engagement_id, from_status, to_status
 | `criticality` | `VARCHAR(16)` | NO | `medium` | NO | - | - |
 | `last_tested` | `DATE` | YES | `-` | NO | - | - |
 | `linked_finding_id` | `INTEGER` | YES | `-` | NO | `findings.id` / SET NULL | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d42ed40>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d42ede0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111f51da0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111f51e40>` | NO | - | - |
 
 ## `chat_messages`
 
@@ -965,7 +1003,7 @@ Unique constraints: engagement_id, from_status, to_status
 | `entity_id` | `INTEGER` | YES | `-` | NO | - | - |
 | `read_receipt` | `TEXT` | NO | `` | NO | - | - |
 | `edited_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d3ff740>` | NO | - | ix_chat_channel_created, ix_chat_messages_created_at |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111f2e7a0>` | NO | - | ix_chat_messages_created_at, ix_chat_channel_created |
 
 ## `contract_milestones`
 
@@ -990,7 +1028,7 @@ Unique constraints: engagement_id, from_status, to_status
 | `client_name` | `VARCHAR(120)` | NO | `` | NO | - | - |
 | `valid_until` | `DATE` | YES | `-` | NO | - | - |
 | `source_hash` | `VARCHAR(64)` | NO | `` | NO | - | - |
-| `acknowledged_at` | `DATETIME` | NO | `<function utcnow at 0x10d0e4f40>` | NO | - | - |
+| `acknowledged_at` | `DATETIME` | NO | `<function utcnow at 0x111bd53a0>` | NO | - | - |
 
 ## `finding_duplicates`
 
@@ -1003,7 +1041,7 @@ Unique constraints: engagement_id, from_status, to_status
 | `reason` | `TEXT` | NO | `` | NO | - | - |
 | `merged_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `merged_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d59e5c0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x1120e1580>` | NO | - | - |
 
 ## `finding_relations`
 
@@ -1015,7 +1053,7 @@ Unique constraints: engagement_id, from_status, to_status
 | `target_finding_id` | `INTEGER` | NO | `-` | NO | `findings.id` / CASCADE | ix_finding_relations_target_finding_id, ix_finding_relations_target |
 | `relation_type` | `VARCHAR(32)` | NO | `-` | NO | - | - |
 | `description` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d59fd80>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x1120e2d40>` | NO | - | - |
 
 ## `finding_target_assets`
 
@@ -1025,7 +1063,7 @@ Unique constraints: engagement_id, from_status, to_status
 | `finding_id` | `INTEGER` | NO | `-` | NO | `findings.id` / CASCADE | ix_finding_target_assets_finding_id |
 | `scope_asset_id` | `INTEGER` | NO | `-` | NO | `scope_assets.id` / RESTRICT | ix_finding_target_assets_scope_asset_id |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d44a0c0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111f89120>` | NO | - | - |
 
 Unique constraints: finding_id
 
@@ -1053,7 +1091,7 @@ Unique constraints: finding_id
 | `version` | `INTEGER` | NO | `-` | NO | - | - |
 | `content` | `TEXT` | NO | `` | NO | - | - |
 | `edited_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d07ff60>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ba04a0>` | NO | - | - |
 
 Unique constraints: note_id, version
 
@@ -1070,7 +1108,7 @@ Unique constraints: note_id, version
 | `checklist` | `TEXT` | NO | `` | NO | - | - |
 | `notes` | `TEXT` | NO | `` | NO | - | - |
 | `tester_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d051b20>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111b4e020>` | NO | - | - |
 
 Unique constraints: finding_id, round_no
 
@@ -1090,7 +1128,7 @@ Unique constraints: finding_id, round_no
 | `approved_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `approved_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `review_note` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d59cb80>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x1120a7b00>` | NO | - | - |
 
 ## `tickets`
 
@@ -1110,8 +1148,8 @@ Unique constraints: finding_id, round_no
 | `due_date` | `DATE` | YES | `-` | NO | - | - |
 | `labels` | `VARCHAR(500)` | NO | `` | NO | - | - |
 | `linked_mom_id` | `INTEGER` | YES | `-` | NO | `moms.id` / SET NULL | ix_tickets_linked_mom_id |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d10e660>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d10e700>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111c02b60>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111c02c00>` | NO | - | - |
 | `closed_at` | `DATETIME` | YES | `-` | NO | - | - |
 
 Unique constraints: engagement_id, number
@@ -1129,7 +1167,7 @@ Unique constraints: engagement_id, number
 | `attempts` | `INTEGER` | NO | `0` | NO | - | - |
 | `response_code` | `INTEGER` | YES | `-` | NO | - | - |
 | `last_error` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d326e80>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111e23380>` | NO | - | - |
 | `delivered_at` | `DATETIME` | YES | `-` | NO | - | - |
 
 ## `action_items`
@@ -1147,8 +1185,8 @@ Unique constraints: engagement_id, number
 | `priority` | `VARCHAR(16)` | NO | `medium` | NO | - | - |
 | `status` | `VARCHAR(16)` | NO | `open` | NO | - | ix_action_items_status |
 | `created_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d3abba0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d3abc40>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ed6ca0>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111ed6d40>` | NO | - | - |
 
 ## `client_submissions`
 
@@ -1162,7 +1200,7 @@ Unique constraints: engagement_id, number
 | `kind` | `VARCHAR(24)` | NO | `question` | NO | - | - |
 | `status` | `VARCHAR(16)` | NO | `open` | NO | - | ix_client_submissions_status |
 | `ticket_id` | `INTEGER` | YES | `-` | NO | `tickets.id` / SET NULL | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d0e62a0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111bd67a0>` | NO | - | - |
 
 ## `evidence`
 
@@ -1177,7 +1215,7 @@ Unique constraints: engagement_id, number
 | `size` | `INTEGER` | NO | `-` | NO | - | - |
 | `data` | `BLOB` | YES | `-` | NO | - | - |
 | `uploaded_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
-| `uploaded_at` | `DATETIME` | NO | `<function utcnow at 0x10d050540>` | NO | - | - |
+| `uploaded_at` | `DATETIME` | NO | `<function utcnow at 0x111b4ca40>` | NO | - | - |
 
 ## `regression_checks`
 
@@ -1191,7 +1229,7 @@ Unique constraints: engagement_id, number
 | `tested_at` | `DATETIME` | NO | `-` | NO | - | - |
 | `tester_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `notes` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d62d3a0>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x112158360>` | NO | - | - |
 
 ## `remediation_tickets`
 
@@ -1206,8 +1244,8 @@ Unique constraints: engagement_id, number
 | `status` | `VARCHAR(16)` | NO | `-` | NO | - | ix_remediation_tickets_status |
 | `assignee_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `due_date` | `DATE` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d600180>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d600220>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x11210f100>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x11210f1a0>` | NO | - | - |
 
 ## `ticket_slas`
 
@@ -1223,8 +1261,8 @@ Unique constraints: engagement_id, number
 | `resolve_breached` | `BOOLEAN` | NO | `False` | NO | - | - |
 | `escalated_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `escalation_count` | `INTEGER` | NO | `0` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d4cf560>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d4cf600>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x111ffe520>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x111ffe5c0>` | NO | - | - |
 
 Unique constraints: ticket_id
 
@@ -1243,8 +1281,8 @@ Unique constraints: ticket_id
 | `retention_days` | `INTEGER` | NO | `90` | NO | - | - |
 | `download_count` | `INTEGER` | NO | `0` | NO | - | - |
 | `last_downloaded_at` | `DATETIME` | YES | `-` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d5d53a0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d5d5440>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x11210c360>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x11210c400>` | NO | - | - |
 
 ## `fix_verification_matrix`
 
@@ -1261,8 +1299,8 @@ Unique constraints: ticket_id
 | `verified_by_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `verified_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `notes` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d603560>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d603600>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x112136520>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x1121365c0>` | NO | - | - |
 
 ## `remediation_rounds`
 
@@ -1276,8 +1314,8 @@ Unique constraints: ticket_id
 | `scheduled_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `tested_at` | `DATETIME` | YES | `-` | NO | - | - |
 | `notes` | `TEXT` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d601da0>` | NO | - | - |
-| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x10d601e40>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x112134d60>` | NO | - | - |
+| `updated_at` | `DATETIME` | NO | `<function utcnow at 0x112134e00>` | NO | - | - |
 
 ## `evidence_vault_logs`
 
@@ -1289,4 +1327,4 @@ Unique constraints: ticket_id
 | `action` | `VARCHAR(32)` | NO | `-` | NO | - | - |
 | `actor_id` | `INTEGER` | YES | `-` | NO | `users.id` / NO ACTION | - |
 | `detail` | `VARCHAR(500)` | NO | `` | NO | - | - |
-| `created_at` | `DATETIME` | NO | `<function utcnow at 0x10d5d6b60>` | NO | - | - |
+| `created_at` | `DATETIME` | NO | `<function utcnow at 0x11210db20>` | NO | - | - |
