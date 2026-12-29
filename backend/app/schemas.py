@@ -99,6 +99,13 @@ class FindingBase(BaseModel):
     recommendation: str = Field(default="", max_length=10000)
     cvss_vector: str = Field(max_length=512)
     due_date: date | None = None
+    poc_steps: str = Field(default="", max_length=100000)
+    poc_request: str = Field(default="", max_length=100000)
+    poc_response: str = Field(default="", max_length=100000)
+    poc_screenshot: str = Field(default="", max_length=500)
+    poc_video: str = Field(default="", max_length=500)
+    cvss_custom_score: float | None = Field(default=None, ge=0, le=10)
+    cvss_custom_note: str = Field(default="", max_length=500)
 
 
 class FindingIn(FindingBase):
@@ -114,11 +121,20 @@ class FindingUpdate(BaseModel):
     recommendation: str | None = Field(default=None, max_length=10000)
     cvss_vector: str | None = Field(default=None, max_length=512)
     due_date: date | None = None
+    poc_steps: str | None = Field(default=None, max_length=100000)
+    poc_request: str | None = Field(default=None, max_length=100000)
+    poc_response: str | None = Field(default=None, max_length=100000)
+    poc_screenshot: str | None = Field(default=None, max_length=500)
+    poc_video: str | None = Field(default=None, max_length=500)
+    cvss_custom_score: float | None = Field(default=None, ge=0, le=10)
+    cvss_custom_note: str | None = Field(default=None, max_length=500)
 
 
 class FindingStatusIn(BaseModel):
-    status: Literal["open", "fixed"]  # "lulus retest" hanya dihasilkan oleh ronde retest
+    status: Literal["open", "fixed", "false_positive", "accepted_risk"]  # "lulus retest" hanya dihasilkan oleh ronde retest
     notes: str = Field(default="", max_length=5000)
+    reason: str = Field(default="", max_length=5000)
+    risk_accepted_until: date | None = None
 
 
 class TemplateIn(BaseModel):
@@ -127,6 +143,9 @@ class TemplateIn(BaseModel):
     impact: str = Field(default="", max_length=10000)
     recommendation: str = Field(default="", max_length=10000)
     cvss_vector: str = Field(max_length=512)
+    standard: str = Field(default="", max_length=64)
+    standard_ref: str = Field(default="", max_length=120)
+    category: str = Field(default="", max_length=64)
 
 
 class CvssIn(BaseModel):
@@ -1540,11 +1559,16 @@ class FindingUpdateExtended(BaseModel):
 
 class SeverityOverrideIn(BaseModel):
     finding_id: int
-    original_severity: str = Field(min_length=1, max_length=12)
+    original_severity: str = Field(default="", max_length=12)
     overridden_severity: str = Field(min_length=1, max_length=12)
     reason: str = Field(default="", max_length=10000)
     override_by_id: int | None = None
     expiry_at: str | None = None
+
+
+class SeverityOverrideReviewIn(BaseModel):
+    action: Literal["approve", "reject"]
+    note: str = Field(default="", max_length=5000)
 
 
 class SeverityOverrideUpdate(BaseModel):
@@ -1567,6 +1591,10 @@ class SeverityOverrideOut(BaseModel):
     override_by_id: int | None
     override_at: datetime | None
     expiry_at: datetime | None
+    status: str = "pending"
+    approved_by_id: int | None = None
+    approved_at: datetime | None = None
+    review_note: str = ""
     created_at: datetime
 
 
@@ -1598,8 +1626,25 @@ class FindingDuplicateOut(BaseModel):
     created_at: datetime
 
 
+class FindingMergeIn(BaseModel):
+    primary_finding_id: int
+    duplicate_finding_id: int
+    reason: str = Field(default="", max_length=10000)
+
+
+class FindingSplitIn(BaseModel):
+    finding_id: int
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=20000)
+    impact: str = Field(default="", max_length=10000)
+    recommendation: str = Field(default="", max_length=10000)
+    cvss_vector: str | None = Field(default=None, max_length=512)
+    evidence_ids: list[int] = Field(default_factory=list)
+    reason: str = Field(default="", max_length=10000)
+
+
 class FindingRelationIn(BaseModel):
-    engagement_id: int
+    engagement_id: int | None = None
     source_finding_id: int
     target_finding_id: int
     relation_type: str = Field(min_length=1, max_length=32)
@@ -1663,6 +1708,22 @@ class EvidenceVaultOut(BaseModel):
     last_downloaded_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    filename: str = ""
+    content_type: str = ""
+    expires_at: datetime | None = None
+    expired: bool = False
+    has_preview: bool = False
+
+
+class EvidenceVaultLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    vault_id: int
+    evidence_id: int
+    action: str
+    actor_id: int | None
+    detail: str
+    created_at: datetime
 
 
 # ---------- Section 10: Retest & Remediation ----------

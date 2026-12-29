@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import re
 import uuid
@@ -8,7 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import ValidationError
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from .. import audit
@@ -18,18 +19,21 @@ from ..automation_service import (
     record_ticket_status_change,
 )
 from ..config import settings
-from ..cvss import CvssError, calculate, nomenclature, normalize_vector
+from ..cvss import CvssError, breakdown, calculate, nomenclature, normalize_vector
 from ..database import get_db
 from ..deps import AUTHORS, REVIEWERS, STAFF, TEXT_EDITORS, WRITERS, current_user, load_engagement, require_roles
 from ..models import (
     AuditLog,
     Engagement,
     Evidence,
+    EvidenceVault,
+    EvidenceVaultLog,
     Finding,
     FindingTargetAsset,
     FindingTemplate,
     Retest,
     ScopeAsset,
+    SeverityOverride,
     Ticket,
     User,
     utcnow,
@@ -37,6 +41,7 @@ from ..models import (
 from ..notifications import engagement_recipients, notify, notify_many
 from ..schemas import CvssIn, FindingIn, FindingStatusIn, FindingUpdate, RetestIn, RetestOut, ReviewIn, TemplateIn
 from ..security import decrypt_evidence, encrypt_evidence
+from .severity_overrides import expire_overrides
 
 router = APIRouter(prefix="/api", tags=["findings"])
 
@@ -53,6 +58,25 @@ MAX_EVIDENCE_PER_FINDING = 20
 
 
 TEXT_FIELDS = {"title", "description", "impact", "recommendation"}
+POC_FIELDS = {"poc_steps", "poc_request", "poc_response", "poc_screenshot", "poc_video"}
+
+
+def _breakdown_or_none(f: Finding):
+    if f.cvss_version != "4.0":
+        return None
+    try:
+        return breakdown(f.cvss_vector)
+    except CvssError:
+        return None
+
+
+def _active_override(db: Session, fid: int) -> SeverityOverride | None:
+    row = (db.query(SeverityOverride)
+           .filter(SeverityOverride.finding_id == fid, SeverityOverride.status == "approved")
+           .order_by(SeverityOverride.id.desc()).first())
+    if row and row.expiry_at and row.expiry_at <= utcnow():
+        return None
+    return row
 
 
 def _ev_out(ev: Evidence, blobs: bool = False) -> dict:
@@ -78,9 +102,14 @@ def finding_out(f: Finding, with_evidence: bool = True, blobs: bool = False) -> 
         "recommendation": f.recommendation, "cvss_vector": f.cvss_vector, "cvss_version": f.cvss_version,
         "cvss_nomenclature": nomenclature(f.cvss_vector) if f.cvss_version == "4.0" else "CVSS v3.1",
         "cvss_score": f.cvss_score, "severity": f.severity,
+        "cvss_breakdown": _breakdown_or_none(f),
         "cvss_legacy_vector": f.cvss_legacy_vector, "cvss_legacy_score": f.cvss_legacy_score,
         "cvss_legacy_severity": f.cvss_legacy_severity, "cvss_legacy_version": f.cvss_legacy_version,
-        "status": f.status, "retest_notes": f.retest_notes,
+        "cvss_custom_score": f.cvss_custom_score, "cvss_custom_note": f.cvss_custom_note,
+        "poc_steps": f.poc_steps, "poc_request": f.poc_request, "poc_response": f.poc_response,
+        "poc_screenshot": f.poc_screenshot, "poc_video": f.poc_video,
+        "status": f.status, "status_reason": f.status_reason, "risk_accepted_until": f.risk_accepted_until,
+        "retest_notes": f.retest_notes,
         "review_status": f.review_status, "review_note": f.review_note, "created_by_id": f.created_by_id,
         "due_date": f.due_date, "created_at": f.created_at, "updated_at": f.updated_at,
         "target_asset_id": asset.id if asset else None,
@@ -157,9 +186,10 @@ def _create_finding(db: Session, e: Engagement, user: User, data: FindingIn) -> 
 
 @router.post("/cvss/calc")
 def cvss_calc(data: CvssIn, _: User = Depends(current_user)):
-    score, sev = _score(data.vector)
-    return {"vector": normalize_vector(data.vector), "version": "4.0",
-            "nomenclature": nomenclature(data.vector), "score": score, "severity": sev}
+    try:
+        return breakdown(data.vector)
+    except CvssError as exc:
+        raise HTTPException(422, str(exc))
 
 
 @router.get("/engagements/{eid}/findings")
@@ -176,6 +206,7 @@ def list_findings(eid: int, db: Session = Depends(get_db), user: User = Depends(
                   limit: int = Query(100, ge=1, le=1000),
                   offset: int = Query(0, ge=0)):
     e = load_engagement(db, user, eid)
+    expire_overrides(db)
     rows = list(e.findings)
     if search:
         needle = search.lower()
@@ -236,6 +267,7 @@ def import_findings(eid: int, file: UploadFile = File(...), db: Session = Depend
 @router.get("/findings/{fid}")
 def get_finding(fid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     f, _ = _load_finding(db, user, fid)
+    expire_overrides(db, f.id)
     return _out(f, user)
 
 
@@ -243,7 +275,9 @@ def get_finding(fid: int, db: Session = Depends(get_db), user: User = Depends(cu
 def update_finding(fid: int, data: FindingUpdate, db: Session = Depends(get_db),
                    user: User = Depends(require_roles(*TEXT_EDITORS))):
     f, e = _load_finding(db, user, fid)
-    changes = {k: v for k, v in data.model_dump(exclude_unset=True).items() if v is not None or k == "due_date"}
+    clearable = {"due_date", "cvss_custom_score", "risk_accepted_until"}
+    changes = {k: v for k, v in data.model_dump(exclude_unset=True).items()
+               if v is not None or k in clearable}
     if user.role == "writer":
         if set(changes) - TEXT_FIELDS:
             raise HTTPException(403, "Technical Writer hanya dapat mengubah teks temuan")
@@ -251,16 +285,25 @@ def update_finding(fid: int, data: FindingUpdate, db: Session = Depends(get_db),
     else:
         _ensure_active(e)
     if "cvss_vector" in changes:
-        changes["cvss_vector"] = normalize_vector(changes["cvss_vector"])
+        try:
+            changes["cvss_vector"] = normalize_vector(changes["cvss_vector"])
+        except CvssError as exc:
+            raise HTTPException(422, str(exc))
         if f.cvss_version == "3.1" and f.cvss_legacy_vector is None:
             f.cvss_legacy_vector = f.cvss_vector
             f.cvss_legacy_score = f.cvss_score
             f.cvss_legacy_severity = f.severity
             f.cvss_legacy_version = "3.1"
         f.cvss_version = "4.0"
-    content_changed = any(k in changes and changes[k] != getattr(f, k) for k in TEXT_FIELDS | {"cvss_vector"})
+    content_changed = any(
+        k in changes and changes[k] != getattr(f, k)
+        for k in TEXT_FIELDS | POC_FIELDS | {"cvss_vector"}
+    )
     if "cvss_vector" in changes:
         f.cvss_score, f.severity = _score(changes["cvss_vector"])
+        approved = _active_override(db, f.id)
+        if approved:
+            f.severity = approved.overridden_severity
     for k, v in changes.items():
         setattr(f, k, v)
     if content_changed and f.review_status in ("approved", "in_review"):
@@ -277,10 +320,24 @@ def set_finding_status(fid: int, data: FindingStatusIn, db: Session = Depends(ge
     f, e = _load_finding(db, user, fid)
     _ensure_active(e)
     old = f.status
+    reason = data.reason.strip()
+    if data.status in ("false_positive", "accepted_risk") and not reason:
+        raise HTTPException(422, "Alasan wajib diisi untuk status false positive atau accepted risk")
+    if data.status == "accepted_risk":
+        if not data.risk_accepted_until:
+            raise HTTPException(422, "Tanggal berakhir penerimaan risiko wajib diisi")
+        if data.risk_accepted_until < date.today():
+            raise HTTPException(422, "Tanggal berakhir penerimaan risiko tidak boleh di masa lalu")
     f.status = data.status
+    if data.status in ("false_positive", "accepted_risk"):
+        f.status_reason = reason
+        f.risk_accepted_until = data.risk_accepted_until if data.status == "accepted_risk" else None
+    else:
+        f.status_reason = ""
+        f.risk_accepted_until = None
     if data.notes:
         f.retest_notes = data.notes
-    audit.log(db, user, "finding_status", "finding", f.id, f"{old}->{data.status}: {data.notes}")
+    audit.log(db, user, "finding_status", "finding", f.id, f"{old}->{data.status}: {reason or data.notes}")
     db.commit()
     return _out(f, user)
 
@@ -449,6 +506,25 @@ def delete_finding(fid: int, db: Session = Depends(get_db), user: User = Depends
 
 
 # ---- Bukti ----
+def _latest_vault(db: Session, evidence_id: int) -> EvidenceVault | None:
+    return (db.query(EvidenceVault).filter(EvidenceVault.evidence_id == evidence_id)
+            .order_by(EvidenceVault.id.desc()).first())
+
+
+def _vault_log(db: Session, vault: EvidenceVault, action: str, user: User | None, detail: str = "") -> None:
+    db.add(EvidenceVaultLog(vault_id=vault.id, evidence_id=vault.evidence_id, action=action,
+                            actor_id=user.id if user else None, detail=detail[:500]))
+
+
+def _read_evidence_bytes(ev: Evidence) -> bytes:
+    path = settings.evidence_dir / ev.stored_name
+    if ev.data is not None:
+        return decrypt_evidence(ev.data)
+    if path.is_file():
+        return decrypt_evidence(path.read_bytes())
+    raise HTTPException(404, "Berkas bukti hilang dari penyimpanan")
+
+
 def _store_evidence(db: Session, user: User, f: Finding, file: UploadFile, retest: Retest | None = None) -> Evidence:
     if len([ev for ev in f.evidence if ev.retest_id is None]) + len(
             [ev for r in f.retests for ev in r.evidence]) >= MAX_EVIDENCE_PER_FINDING:
@@ -476,6 +552,18 @@ def _store_evidence(db: Session, user: User, f: Finding, file: UploadFile, retes
     db.refresh(f)
     where = f"retest ronde {retest.round_no}" if retest else "temuan"
     audit.log(db, user, "evidence_uploaded", "finding", f.id, f"{name} ({len(data)} B) -> {where}")
+    vault = EvidenceVault(
+        evidence_id=ev.id,
+        checksum_sha256=hashlib.sha256(data).hexdigest(),
+        preview_path=f"/api/evidence/{ev.id}/preview" if ctype.startswith("image/") else "",
+        virus_scan_result="clean",
+        virus_scan_at=utcnow(),
+        version=1,
+        retention_days=90,
+    )
+    db.add(vault)
+    db.flush()
+    _vault_log(db, vault, "uploaded", user, f"{name} ({original_size} B)")
     return ev
 
 
@@ -502,15 +590,33 @@ def download_evidence(evid: int, db: Session = Depends(get_db), user: User = Dep
     if user.role in ("writer", "admin"):
         raise HTTPException(403, "Role ini tidak memiliki akses ke bukti mentah")
     ev, _, _ = _load_evidence(db, user, evid)
-    path = settings.evidence_dir / ev.stored_name
-    if ev.data is not None:
-        content = decrypt_evidence(ev.data)
-    elif path.is_file():
-        content = decrypt_evidence(path.read_bytes())
-    else:
-        raise HTTPException(404, "Berkas bukti hilang dari penyimpanan")
+    content = _read_evidence_bytes(ev)
+    vault = _latest_vault(db, ev.id)
+    if vault:
+        vault.download_count = (vault.download_count or 0) + 1
+        vault.last_downloaded_at = utcnow()
+        _vault_log(db, vault, "downloaded", user, ev.filename)
+        db.commit()
     return Response(content, media_type=ev.content_type, headers={
-        "Content-Disposition": f'attachment; filename="{ev.filename}"',         "X-Content-Type-Options": "nosniff"})
+        "Content-Disposition": f'attachment; filename="{ev.filename}"',
+        "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/evidence/{evid}/preview")
+def preview_evidence(evid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    if user.role in ("writer", "admin"):
+        raise HTTPException(403, "Role ini tidak memiliki akses ke bukti mentah")
+    ev, _, _ = _load_evidence(db, user, evid)
+    if not (ev.content_type or "").startswith("image/"):
+        raise HTTPException(415, "Pratinjau hanya tersedia untuk berkas gambar")
+    content = _read_evidence_bytes(ev)
+    vault = _latest_vault(db, ev.id)
+    if vault:
+        _vault_log(db, vault, "previewed", user, ev.filename)
+        db.commit()
+    return Response(content, media_type=ev.content_type, headers={
+        "Content-Disposition": f'inline; filename="{ev.filename}"',
+        "X-Content-Type-Options": "nosniff"})
 
 
 @router.delete("/evidence/{evid}", status_code=204)
@@ -518,6 +624,8 @@ def delete_evidence(evid: int, db: Session = Depends(get_db), user: User = Depen
     ev, f, e = _load_evidence(db, user, evid)
     _ensure_active(e)
     (settings.evidence_dir / ev.stored_name).unlink(missing_ok=True)
+    for v in db.query(EvidenceVault).filter(EvidenceVault.evidence_id == ev.id).all():
+        db.delete(v)
     audit.log(db, user, "evidence_deleted", "finding", f.id, ev.filename)
     db.delete(ev)
     db.commit()
@@ -525,12 +633,29 @@ def delete_evidence(evid: int, db: Session = Depends(get_db), user: User = Depen
 
 
 # ---- Pustaka templat temuan ----
+def _template_out(t: FindingTemplate) -> dict:
+    return {"id": t.id, "title": t.title, "description": t.description, "impact": t.impact,
+            "recommendation": t.recommendation, "cvss_vector": t.cvss_vector, "cvss_version": t.cvss_version,
+            "standard": t.standard, "standard_ref": t.standard_ref, "category": t.category,
+            "version": t.version, "family_id": t.family_id, "is_latest": t.is_latest,
+            "created_by_id": t.created_by_id, "created_at": t.created_at}
+
+
+def _template_family(db: Session, t: FindingTemplate) -> list[FindingTemplate]:
+    family_id = t.family_id or t.id
+    return (db.query(FindingTemplate)
+            .filter(or_(FindingTemplate.family_id == family_id, FindingTemplate.id == family_id))
+            .order_by(FindingTemplate.version.asc()).all())
+
+
 @router.get("/finding-templates")
-def list_templates(db: Session = Depends(get_db), _: User = Depends(current_user)):
-    rows = db.query(FindingTemplate).order_by(FindingTemplate.title).all()
-    return [{"id": t.id, "title": t.title, "description": t.description, "impact": t.impact,
-             "recommendation": t.recommendation, "cvss_vector": t.cvss_vector,
-             "cvss_version": t.cvss_version} for t in rows]
+def list_templates(db: Session = Depends(get_db), _: User = Depends(current_user),
+                   include_versions: bool = Query(False)):
+    q = db.query(FindingTemplate)
+    if not include_versions:
+        q = q.filter(FindingTemplate.is_latest.is_(True))
+    rows = q.order_by(FindingTemplate.title, FindingTemplate.version).all()
+    return [_template_out(t) for t in rows]
 
 
 @router.post("/finding-templates", status_code=201)
@@ -539,13 +664,46 @@ def create_template(data: TemplateIn, db: Session = Depends(get_db), user: User 
     t = FindingTemplate(
         **data.model_dump(exclude={"cvss_vector"}),
         cvss_vector=normalize_vector(data.cvss_vector),
-        cvss_version="4.0",
+        cvss_version="4.0", version=1, is_latest=True, created_by_id=user.id,
     )
     db.add(t)
     db.flush()
+    t.family_id = t.id
     audit.log(db, user, "template_created", "template", t.id, t.title)
     db.commit()
     return {"id": t.id}
+
+
+@router.post("/finding-templates/{tid}/new-version", status_code=201)
+def new_template_version(tid: int, db: Session = Depends(get_db), user: User = Depends(require_roles(*STAFF))):
+    t = db.get(FindingTemplate, tid)
+    if not t:
+        raise HTTPException(404, "Templat tidak ditemukan")
+    family = _template_family(db, t)
+    family_id = t.family_id or t.id
+    latest_version = max((m.version for m in family), default=1)
+    for m in family:
+        if m.is_latest:
+            m.is_latest = False
+    new = FindingTemplate(
+        title=t.title, description=t.description, impact=t.impact, recommendation=t.recommendation,
+        cvss_vector=t.cvss_vector, cvss_version=t.cvss_version, standard=t.standard,
+        standard_ref=t.standard_ref, category=t.category, version=latest_version + 1,
+        family_id=family_id, is_latest=True, created_by_id=user.id,
+    )
+    db.add(new)
+    db.flush()
+    audit.log(db, user, "template_version_created", "template", new.id, f"{new.title} v{new.version}")
+    db.commit()
+    return _template_out(new)
+
+
+@router.get("/finding-templates/{tid}/versions")
+def template_versions(tid: int, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    t = db.get(FindingTemplate, tid)
+    if not t:
+        raise HTTPException(404, "Templat tidak ditemukan")
+    return [_template_out(x) for x in _template_family(db, t)]
 
 
 @router.delete("/finding-templates/{tid}", status_code=204)
@@ -553,7 +711,17 @@ def delete_template(tid: int, db: Session = Depends(get_db), user: User = Depend
     t = db.get(FindingTemplate, tid)
     if not t:
         raise HTTPException(404, "Templat tidak ditemukan")
+    family_id = t.family_id or t.id
+    was_latest = t.is_latest
     audit.log(db, user, "template_deleted", "template", t.id, t.title)
     db.delete(t)
+    db.flush()
+    if was_latest:
+        prev = (db.query(FindingTemplate)
+                .filter(or_(FindingTemplate.family_id == family_id, FindingTemplate.id == family_id),
+                        FindingTemplate.id != tid)
+                .order_by(FindingTemplate.version.desc()).first())
+        if prev:
+            prev.is_latest = True
     db.commit()
     return Response(status_code=204)

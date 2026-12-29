@@ -17,7 +17,7 @@ from ..deps import (
     load_engagement,
     require_roles,
 )
-from ..models import AuditLog, ReportApproval, ReportTemplate, User, utcnow
+from ..models import FINDING_STATUS, AuditLog, ReportApproval, ReportTemplate, User, utcnow
 from ..reporting import BUCKET_LABEL, PdfUnavailable, build_docx, compare_findings, docx_to_pdf
 from .engagements import eng_out
 from .findings import finding_out
@@ -180,7 +180,7 @@ def comparison(eid: int, include_unapproved: bool = False, db: Session = Depends
 def dashboard(db: Session = Depends(get_db), user: User = Depends(current_user)):
     engs = accessible_engagements(db, user)
     sev = {s: 0 for s in ("critical", "high", "medium", "low", "none")}
-    status = {s: 0 for s in ("open", "fixed", "retest_passed")}
+    status = {s: 0 for s in FINDING_STATUS}
     eng_status = {s: 0 for s in ("draft", "active", "completed")}
     month_keys = []
     y, m = date.today().year, date.today().month

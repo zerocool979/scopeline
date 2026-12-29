@@ -1,6 +1,6 @@
 'use strict';
 const SEV = {critical: 'Kritis', high: 'Tinggi', medium: 'Sedang', low: 'Rendah', none: 'Info'};
-const FSTAT = {open: 'Terbuka', fixed: 'Diperbaiki', retest_passed: 'Lulus retest'};
+const FSTAT = {open: 'Terbuka', fixed: 'Diperbaiki', retest_passed: 'Lulus retest', false_positive: 'False positive', accepted_risk: 'Risiko diterima', duplicate: 'Duplikat'};
 const ESTAT = {draft: 'Draf', active: 'Aktif', completed: 'Selesai'};
 const TSTATUS = {backlog: 'Backlog', todo: 'Tertunda', in_progress: 'Dikerjakan', review: 'Review', done: 'Selesai', blocked: 'Diblokir', cancelled: 'Dibatalkan'};
 const TICKET_TYPES = {task: 'Task', blocker: 'Blocker', change_request: 'Change Request', evidence_request: 'Evidence Request', infra: 'Infra', client_query: 'Client Query'};
@@ -20,6 +20,26 @@ const CVSS_METRICS = [
   ['SA', 'Subsequent System Availability', {H: 'High', L: 'Low', N: 'None'}],
 ];
 const DEFAULT_VECTOR = 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N';
+const CVSS_OPTIONAL = [
+  ['E', 'Exploit Maturity', {X: 'Not Defined', A: 'Attacked', P: 'POC', U: 'Unreported'}],
+  ['CR', 'Confidentiality Requirement', {X: 'Not Defined', H: 'High', M: 'Medium', L: 'Low'}],
+  ['IR', 'Integrity Requirement', {X: 'Not Defined', H: 'High', M: 'Medium', L: 'Low'}],
+  ['AR', 'Availability Requirement', {X: 'Not Defined', H: 'High', M: 'Medium', L: 'Low'}],
+  ['MAV', 'Modified Attack Vector', {X: 'Not Defined', N: 'Network', A: 'Adjacent', L: 'Local', P: 'Physical'}],
+  ['MAC', 'Modified Attack Complexity', {X: 'Not Defined', L: 'Low', H: 'High'}],
+  ['MAT', 'Modified Attack Requirements', {X: 'Not Defined', N: 'None', P: 'Present'}],
+  ['MPR', 'Modified Privileges Required', {X: 'Not Defined', N: 'None', L: 'Low', H: 'High'}],
+  ['MUI', 'Modified User Interaction', {X: 'Not Defined', N: 'None', P: 'Passive', A: 'Active'}],
+  ['MVC', 'Modified Vulnerable Confidentiality', {X: 'Not Defined', H: 'High', L: 'Low', N: 'None'}],
+  ['MVI', 'Modified Vulnerable Integrity', {X: 'Not Defined', H: 'High', L: 'Low', N: 'None'}],
+  ['MVA', 'Modified Vulnerable Availability', {X: 'Not Defined', H: 'High', L: 'Low', N: 'None'}],
+  ['MSC', 'Modified Subsequent Confidentiality', {X: 'Not Defined', S: 'Safety', H: 'High', L: 'Low', N: 'None'}],
+  ['MSI', 'Modified Subsequent Integrity', {X: 'Not Defined', S: 'Safety', H: 'High', L: 'Low', N: 'None'}],
+  ['MSA', 'Modified Subsequent Availability', {X: 'Not Defined', S: 'Safety', H: 'High', L: 'Low', N: 'None'}],
+];
+const OSTAT = {pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak', expired: 'Kedaluwarsa'};
+const DUP_ACTION = {duplicate: 'Duplikat', merge: 'Gabung (merge)', split: 'Pecah (split)'};
+const REL_TYPES = {related: 'Terkait', duplicates: 'Duplikat', depends_on: 'Bergantung (depends_on)', part_of: 'Bagian dari', caused_by: 'Disebabkan oleh', blocks: 'Menghalangi', precedes: 'Mendahului'};
 const state = {token: sessionStorage.getItem('scopeline_token'), user: null};
 let lastReportLink = null;
 const $app = document.getElementById('app');
@@ -818,7 +838,8 @@ function cvssEditor(initial, onChange) {
   let extras = Object.entries(m).filter(([k]) => !baseKeys.has(k));
   const out = h('span', {class: 'score'}, '–'), sev = h('span', {}), nom = h('span', {class: 'muted'}, 'CVSS-B'), vec = h('code', {});
   const selects = {};
-  const vector = () => 'CVSS:4.0/' + CVSS_METRICS.map(([k]) => `${k}:${selects[k].value}`).join('/') + extras.map(([k, v]) => `/${k}:${v}`).join('');
+  const vector = () => 'CVSS:4.0/' + CVSS_METRICS.map(([k]) => `${k}:${selects[k].value}`).join('/') +
+    CVSS_OPTIONAL.map(([k]) => selects[k] && selects[k].value !== 'X' ? `/${k}:${selects[k].value}` : '').join('');
   let seq = 0;
   const recalc = async () => {
     const v = vector(), mine = ++seq; vec.textContent = v;
@@ -833,8 +854,12 @@ function cvssEditor(initial, onChange) {
     selects[k] = h('select', {onchange: recalc}, opts(o, m[k] || Object.keys(o)[0]));
     return field(label, selects[k]);
   });
-  const root = h('div', {}, h('div', {class: 'row'}, grid),
-    extras.length ? h('p', {class: 'muted'}, 'Metrik Threat/Environmental yang sudah ada dipertahankan pada vector; pengeditan metrik opsional dilakukan melalui vector/API.') : null,
+  const optGrid = CVSS_OPTIONAL.map(([k, label, o]) => {
+    selects[k] = h('select', {onchange: recalc}, opts(o, m[k] || 'X'));
+    return field(label, selects[k]);
+  });
+  const optRoot = h('details', {}, h('summary', {}, 'Metrik Threat & Environmental (opsional)'), h('div', {class: 'row'}, optGrid));
+  const root = h('div', {}, h('div', {class: 'row'}, grid), optRoot,
     h('div', {class: 'between'}, h('div', {}, out, ' ', sev, ' ', nom), vec));
   const setVector = value => {
     const parsed = {};
@@ -866,6 +891,18 @@ async function viewFinding(fid, eid) {
   const imp = h('textarea', {id: 'f-impact', value: f ? f.impact : '', readonly: !textEdit});
   const rec = h('textarea', {id: 'f-rec', value: f ? f.recommendation : '', readonly: !textEdit});
   const due = h('input', {type: 'date', id: 'f-due', value: f && f.due_date ? f.due_date : '', disabled: !fullEdit});
+  // PoC terstruktur & skor kustom (hanya penguji/PM, bukan writer)
+  const pocEdit = fullEdit && role !== 'writer';
+  const pocSteps = h('textarea', {id: 'f-poc-steps', placeholder: 'Langkah reproduksi bernomor', readonly: !pocEdit});
+  const pocReq = h('textarea', {id: 'f-poc-req', placeholder: 'Permintaan HTTP (request)', readonly: !pocEdit});
+  const pocRes = h('textarea', {id: 'f-poc-res', placeholder: 'Respons HTTP (response)', readonly: !pocEdit});
+  const pocShot = h('input', {id: 'f-poc-shot', placeholder: 'Path/URL tangkapan layar', readonly: !pocEdit});
+  const pocVid = h('input', {id: 'f-poc-vid', placeholder: 'Path/URL video', readonly: !pocEdit});
+  if (f) { pocSteps.value = f.poc_steps || ''; pocReq.value = f.poc_request || ''; pocRes.value = f.poc_response || '';
+    pocShot.value = f.poc_screenshot || ''; pocVid.value = f.poc_video || ''; }
+  const custScore = h('input', {type: 'number', step: '0.1', min: '0', max: '10', id: 'f-cust-score', disabled: !pocEdit});
+  const custNote = h('input', {id: 'f-cust-note', maxlength: '500', placeholder: 'Alasan skor kustom (mis. kriteria klien)', disabled: !pocEdit});
+  if (f) { custScore.value = f.cvss_custom_score ?? ''; custNote.value = f.cvss_custom_note || ''; }
   const legacyCvss = !!f && f.cvss_version !== '4.0';
   let reassessLegacy = !legacyCvss;
   const cv = cvssEditor(f && !legacyCvss ? f.cvss_vector : null);
@@ -911,6 +948,12 @@ async function viewFinding(fid, eid) {
       if (!legacyCvss || reassessLegacy) b.cvss_vector = cv.vector();
       b.due_date = due.value || null;
     }
+    if (pocEdit) {
+      b.poc_steps = pocSteps.value; b.poc_request = pocReq.value; b.poc_response = pocRes.value;
+      b.poc_screenshot = pocShot.value; b.poc_video = pocVid.value;
+      b.cvss_custom_score = custScore.value === '' ? null : +custScore.value;
+      b.cvss_custom_note = custNote.value;
+    }
     if (!f && fullEdit && scopeAssets.length) {
       if (!assetSel.value) {
         throw new Error(inScopeAssets.length ? 'Pilih aset target in-scope' : 'Belum ada aset in-scope; tambahkan aset scope terlebih dahulu');
@@ -924,9 +967,14 @@ async function viewFinding(fid, eid) {
     !f && h('div', {class: 'card'}, field('Target aset in-scope', assetSel),
       h('p', {class: 'muted'}, scopeAssets.length ? 'Target aset wajib dipilih dan harus in-scope.' : 'Belum ada registri aset scope; fitur validasi target diaktifkan setelah PM menambahkan aset.')),
     h('div', {class: 'workspace'}, h('div', {class: 'workspace-main card'},
-      role === 'writer' && h('p', {class: 'muted'}, 'Sebagai Technical Writer Anda dapat menyunting teks temuan (judul, deskripsi, dampak, rekomendasi). CVSS, tenggat, status, dan bukti dikelola penguji.'),
+      role === 'writer' && h('p', {class: 'muted'}, 'Sebagai Technical Writer Anda dapat menyunting teks temuan (judul, deskripsi, dampak, rekomendasi). CVSS, tenggat, status, PoC, dan bukti dikelola penguji.'),
       field('Judul', title), field('Deskripsi', desc), field('Dampak', imp), field('Rekomendasi', rec),
       field('Tenggat perbaikan', due),
+      h('h2', {}, 'PoC terstruktur'),
+      field('Langkah reproduksi', pocSteps), h('div', {class: 'row'}, field('Request', pocReq), field('Response', pocRes)),
+      h('div', {class: 'row'}, field('Screenshot', pocShot), field('Video', pocVid)),
+      h('h2', {}, 'Skor kustom klien'),
+      h('div', {class: 'row'}, field('Skor kustom (0–10)', custScore), field('Catatan skor kustom', custNote)),
       f && h('p', {class: 'muted'}, 'Target aset: ', f.target_asset ? `${f.target_asset.asset_type}: ${f.target_asset.value}` : '-'),
       f && f.cvss_legacy_vector && h('p', {class: 'muted'}, 'Riwayat ' + f.cvss_legacy_version + ': ' + f.cvss_legacy_score + ' (' + (SEV[f.cvss_legacy_severity] || f.cvss_legacy_severity) + ') — ' + f.cvss_legacy_vector),
       legacyBlock, h('h2', {}, 'Penilaian CVSS v4.0'), cv.root,
@@ -959,10 +1007,29 @@ async function viewFinding(fid, eid) {
 
     // --- perbaikan ---
     const notes = h('textarea', {placeholder: 'Catatan perbaikan', maxlength: '5000'}); notes.value = f.retest_notes || '';
-    const setStatus = st => act(async () => { await api(`/findings/${fid}/status`, {method: 'POST', body: {status: st, notes: notes.value}}); toast('Status diperbarui'); reload(); });
-    parts.push(h('div', {class: 'card'}, h('div', {class: 'between'}, h('h2', {}, 'Status perbaikan'), h('span', {class: 'badge ' + f.status, id: 'fix-badge'}, FSTAT[f.status])),
+    const setStatus = (st, extra = {}) => act(async () => {
+      await api(`/findings/${fid}/status`, {method: 'POST', body: {status: st, notes: notes.value, ...extra}});
+      toast('Status diperbarui'); reload();
+    });
+    const reasonStatus = st => act(async () => {
+      const reason = prompt(st === 'accepted_risk'
+        ? 'Alasan penerimaan risiko (wajib):' : 'Alasan false positive (wajib):');
+      if (!reason || !reason.trim()) { toast('Alasan wajib diisi', true); return; }
+      const extra = {reason: reason.trim()};
+      if (st === 'accepted_risk') {
+        const until = prompt('Berlaku sampai (YYYY-MM-DD, wajib):');
+        if (!until || !until.trim()) { toast('Tanggal berakhir wajib diisi', true); return; }
+        extra.risk_accepted_until = until.trim();
+      }
+      await setStatus(st, extra);
+    });
+    parts.push(h('div', {class: 'card'}, h('div', {class: 'between'}, h('h2', {}, 'Status perbaikan'), h('span', {class: 'badge ' + f.status, id: 'fix-badge'}, FSTAT[f.status] || f.status)),
+      f.status_reason && h('p', {}, h('b', {}, 'Alasan: '), f.status_reason),
+      f.risk_accepted_until && h('p', {class: 'muted'}, 'Risiko diterima sampai: ' + f.risk_accepted_until),
       fullEdit && notes, fullEdit && h('div', {class: 'actions'}, h('button', {class: 'sec', onclick: setStatus('open')}, 'Buka kembali'),
-        h('button', {onclick: setStatus('fixed')}, 'Tandai diperbaiki')),
+        h('button', {onclick: setStatus('fixed')}, 'Tandai diperbaiki'),
+        h('button', {class: 'sec', onclick: reasonStatus('false_positive')}, 'False positive'),
+        h('button', {class: 'sec', onclick: reasonStatus('accepted_risk')}, 'Risiko diterima')),
       h('p', {class: 'muted'}, '“Lulus retest” hanya dihasilkan oleh ronde retest di bawah.')));
 
     // --- ronde retest ---
@@ -1031,6 +1098,115 @@ async function viewFinding(fid, eid) {
           const fd = new FormData(); fd.append('file', file.files[0]);
           await api(`/findings/${fid}/evidence`, {method: 'POST', form: fd}); toast('Bukti diunggah'); reload();
         })}, 'Unggah')), h('p', {class: 'muted'}, 'Format: png, jpg, gif, pdf, txt, log. Maks. 5 MB. Gunakan data fiktif.')));
+
+      // --- evidence vault: checksum, scan, retensi, log ---
+      const vaults = await api(`/engagements/${engId}/evidence-vaults`).catch(() => []);
+      const evIds = new Set(f.evidence.map(ev => ev.id));
+      const myVaults = vaults.filter(v => evIds.has(v.evidence_id));
+      const vaultRows = myVaults.map(v => {
+        const logsBtn = h('button', {class: 'sec'}, 'Log');
+        logsBtn.onclick = act(async () => {
+          const logs = await api(`/engagements/${engId}/evidence-vaults/${v.id}/logs`);
+          logsBtn.replaceWith(h('div', {class: 'muted mono'}, logs.map(l => `${String(l.created_at).replace('T', ' ').slice(0, 16)} ${l.action} ${l.detail}`).join('\n') || 'kosong'));
+        });
+        return h('tr', {}, h('td', {}, `${v.filename} v${v.version}`),
+          h('td', {class: 'muted mono'}, (v.checksum_sha256 || '-').slice(0, 12) + '…'),
+          h('td', {}, h('span', {class: 'badge ' + (v.virus_scan_result === 'clean' ? 'ok' : 'high')}, v.virus_scan_result || '-')),
+          h('td', {class: 'muted'}, `retensi ${v.retention_days} hr`),
+          h('td', {}, h('div', {class: 'actions'},
+            h('button', {class: 'sec', onclick: act(async () => { await api(`/engagements/${engId}/evidence-vaults/${v.id}/scan`, {method: 'POST'}); toast('Vault dipindai'); reload(); })}, 'Pindai'),
+            logsBtn)));
+      });
+      parts.push(h('div', {class: 'card', id: 'vault'}, h('h2', {}, 'Evidence Vault'),
+        h('p', {class: 'muted'}, 'Setiap bukti otomatis tercatat di vault: checksum SHA-256, hasil pemindaian, versi, retensi, dan log aktivitas.'),
+        myVaults.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Bukti', 'Checksum', 'Scan', 'Retensi', ''].map(x => h('th', {}, x)))), h('tbody', {}, vaultRows))
+          : h('p', {class: 'muted'}, 'Belum ada bukti di vault.')));
+    }
+
+    // --- override severity (empat mata) ---
+    if (['lead', 'reviewer'].includes(role)) {
+      const overrides = await api(`/engagements/${engId}/severity-overrides?finding_id=${fid}`).catch(() => []);
+      const newSev = h('select', {}, opts(SEV, 'low')), newReason = h('input', {maxlength: '10000'});
+      const newExp = h('input', {type: 'date'});
+      const ovRows = overrides.map(s => h('tr', {}, h('td', {}, `${s.original_severity} → ${s.overridden_severity}`),
+        h('td', {class: 'muted'}, s.reason),
+        h('td', {}, h('span', {class: 'badge ' + s.status}, OSTAT[s.status] || s.status)),
+        h('td', {class: 'muted'}, s.expiry_at ? String(s.expiry_at).slice(0, 10) : '-'),
+        h('td', {}, s.status === 'pending' && s.override_by_id !== state.user.id ? h('div', {class: 'actions'},
+          h('button', {onclick: act(async () => {
+            await api(`/engagements/${engId}/severity-overrides/${s.id}/review`, {method: 'POST', body: {action: 'approve', note: ''}});
+            toast('Override disetujui'); reload();
+          })}, 'Setujui'),
+          h('button', {class: 'warn', onclick: act(async () => {
+            await api(`/engagements/${engId}/severity-overrides/${s.id}/review`, {method: 'POST', body: {action: 'reject', note: ''}});
+            toast('Override ditolak'); reload();
+          })}, 'Tolak')) : h('span', {class: 'muted'}, '-'))));
+      parts.push(h('div', {class: 'card', id: 'severity-overrides'}, h('div', {class: 'between'}, h('h2', {}, 'Override Severity'), h('span', {class: 'badge ' + f.severity}, SEV[f.severity] || f.severity)),
+        h('p', {class: 'muted'}, 'Persetujuan empat mata: pembuat override tidak dapat menyetujui usulannya sendiri.'),
+        overrides.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Perubahan', 'Alasan', 'Status', 'Kedaluwarsa', ''].map(x => h('th', {}, x)))), h('tbody', {}, ovRows)) : h('p', {class: 'muted'}, 'Belum ada override.'),
+        h('form', {onsubmit: act(async ev => {
+          ev.preventDefault();
+          await api(`/engagements/${engId}/severity-overrides`, {method: 'POST', body: {
+            finding_id: fid, overridden_severity: newSev.value, reason: newReason.value,
+            expiry_at: newExp.value ? newExp.value + 'T23:59:59' : null}});
+          toast('Usulan override dibuat'); reload();
+        })}, h('div', {class: 'row'}, field('Severity baru', newSev), field('Alasan (wajib)', newReason), field('Kedaluwarsa (opsional)', newExp)),
+          h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Usulkan override')))));
+    }
+
+    // --- relasi antar temuan & duplikat/merge/split ---
+    const spTitle = h('input', {maxlength: '200'}), spDesc = h('textarea', {maxlength: '20000'});
+    {
+      const [relRows, allFindings] = await Promise.all([
+        api(`/engagements/${engId}/finding-relations`).catch(() => []),
+        api(`/engagements/${engId}/findings?limit=1000`).catch(() => []),
+      ]);
+      const mine = relRows.filter(r => r.source_finding_id === fid || r.target_finding_id === fid);
+      const others = allFindings.filter(x => x.id !== fid);
+      const canManageRel = canManageMembers();
+      const relType = h('select', {}, Object.entries(REL_TYPES).map(([k, v]) => h('option', {value: k}, v)));
+      const relTarget = h('select', {}, h('option', {value: ''}, '— pilih temuan —'), others.map(x => h('option', {value: x.id}, x.code + ' ' + x.title)));
+      const relDesc = h('input', {maxlength: '10000'});
+      const relDelete = rid => act(async () => {
+        await api(`/engagements/${engId}/finding-relations/${rid}`, {method: 'DELETE'}); toast('Relasi dihapus'); reload();
+      });
+      const relList = mine.map(r => h('tr', {},
+        h('td', {}, (REL_TYPES[r.relation_type] || r.relation_type) + ': ' +
+          (r.source_finding_id === fid ? '→ #' + r.target_finding_id : '← #' + r.source_finding_id)),
+        h('td', {class: 'muted'}, r.description || '-'),
+        h('td', {}, canManageRel && h('button', {class: 'warn', onclick: relDelete(r.id)}, 'Hapus'))));
+      const mergeTarget = h('select', {}, h('option', {value: ''}, '— gabung ke temuan —'), others.map(x => h('option', {value: x.id}, x.code + ' ' + x.title)));
+      parts.push(h('div', {class: 'card', id: 'relations'}, h('h2', {}, 'Relasi & Duplikat'),
+        mine.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Relasi', 'Keterangan', ''].map(x => h('th', {}, x)))), h('tbody', {}, relList)) : h('p', {class: 'muted'}, 'Belum ada relasi.'),
+        canManageRel && h('form', {onsubmit: act(async ev => {
+          ev.preventDefault();
+          if (!relTarget.value) throw new Error('Pilih temuan tujuan relasi');
+          await api(`/engagements/${engId}/finding-relations`, {method: 'POST', body: {
+            source_finding_id: fid, target_finding_id: +relTarget.value, relation_type: relType.value, description: relDesc.value}});
+          toast('Relasi dibuat'); reload();
+        })}, h('div', {class: 'row'}, field('Tipe relasi', relType), field('Temuan tujuan', relTarget), field('Keterangan', relDesc)),
+          h('div', {class: 'actions'}, h('button', {type: 'submit'}, 'Tambah relasi'))),
+        canManageRel && h('div', {}, h('h3', {}, 'Duplikat / Merge / Split'),
+        f.status === 'duplicate' && h('p', {class: 'muted'}, 'Status saat ini: ' + (FSTAT[f.status] || f.status) + ' — ' + (f.status_reason || '')),
+        h('form', {onsubmit: act(async ev => {
+          ev.preventDefault();
+          if (!mergeTarget.value) throw new Error('Pilih temuan utama untuk merge');
+          if (!confirm('Gabungkan temuan ini ke temuan pilihan? Bukti akan dipindah dan status menjadi Duplikat.')) return;
+          await api(`/engagements/${engId}/finding-duplicates/merge`, {method: 'POST', body: {
+            primary_finding_id: +mergeTarget.value, duplicate_finding_id: fid, reason: 'merge dari UI'}});
+          toast('Temuan digabung'); reload();
+        })}, h('div', {class: 'row'}, field('Gabung ke temuan utama', mergeTarget)),
+          h('div', {class: 'actions'}, h('button', {class: 'warn', type: 'submit'}, 'Merge ke temuan utama'))),
+        h('form', {onsubmit: act(async ev => {
+          ev.preventDefault();
+          const sp = spTitle.value.trim();
+          if (!sp) throw new Error('Judul temuan hasil split wajib diisi');
+          await api(`/engagements/${engId}/finding-duplicates/split`, {method: 'POST', body: {
+            finding_id: fid, title: sp, description: spDesc.value, impact: imp.value, recommendation: rec.value, reason: 'split dari UI'}});
+          toast('Temuan dipecah; buka daftar temuan'); location.hash = '#/engagements/' + engId;
+        })}, h('div', {class: 'row'}, field('Judul hasil split', spTitle), field('Deskripsi baru', spDesc)),
+          h('div', {class: 'actions'}, h('button', {class: 'sec', type: 'submit'}, 'Split temuan ini')))),
+        h('p', {class: 'muted'}, canManageRel ? 'Merge memindahkan bukti ke temuan utama; split membuat temuan baru dari temuan ini. Pengelolaan relasi/duplikat oleh PM atau Head Offensive.' : 'Pengelolaan relasi dan duplikat dilakukan oleh PM atau Head Offensive.')));
     }
     const hist = await api(`/findings/${fid}/history`);
     parts.push(h('div', {class: 'card'}, h('h2', {}, 'Riwayat'), hist.length ? h('table', {}, hist.map(r => h('tr', {},
@@ -1188,13 +1364,30 @@ async function viewTemplates() {
 
     // --- templat temuan ---
     const t = h('input', {maxlength: '200'}), d = h('textarea', {}), i = h('textarea', {}), r = h('textarea', {});
+    const std = h('select', {id: 'ft-standard'}, opts({owasp: 'OWASP Top 10', asvs: 'OWASP ASVS', cwe: 'CWE', mitre: 'MITRE ATT&CK', nist: 'NIST CSF', '': '— tanpa pemetaan —'}, 'owasp'));
+    const stdRef = h('input', {id: 'ft-standard-ref', maxlength: '120', placeholder: 'mis. A03:2021 / CWE-89 / T1190'});
+    const stdCat = h('input', {id: 'ft-category', maxlength: '64', placeholder: 'mis. injection, authn, cloud'});
     const cv = cvssEditor(null);
-    parts.push(h('div', {class: 'card'}, h('h2', {}, 'Pustaka templat temuan'),
-      tpls.length ? h('table', {}, tpls.map(x => h('tr', {}, h('td', {}, x.title), h('td', {class: 'muted'}, x.cvss_vector),
-        h('td', {}, h('button', {class: 'warn', onclick: act(async () => { await api('/finding-templates/' + x.id, {method: 'DELETE'}); reload(); })}, 'Hapus'))))) : h('p', {class: 'muted'}, 'Belum ada templat.')),
-    h('div', {class: 'card'}, h('h2', {}, 'Templat temuan baru'), field('Judul', t), field('Deskripsi', d), field('Dampak', i), field('Rekomendasi', r), cv.root,
+    const tplRows = tpls.map(x => h('tr', {}, h('td', {}, x.title), h('td', {}, 'v' + x.version),
+      h('td', {class: 'muted'}, x.standard ? `${x.standard}: ${x.standard_ref || '-'} (${x.category || '-'})` : '-'),
+      h('td', {class: 'muted'}, x.cvss_vector),
+      h('td', {}, h('div', {class: 'actions'},
+        h('button', {class: 'sec', onclick: act(async () => {
+          await api(`/finding-templates/${x.id}/new-version`, {method: 'POST'}); toast('Versi baru dibuat'); reload();
+        })}, 'Versi baru'),
+        h('button', {class: 'sec', onclick: act(async () => {
+          const rows = await api(`/finding-templates/${x.id}/versions`);
+          alert(rows.map(v => `v${v.version}${v.is_latest ? ' (terbaru)' : ''}`).join('\n'));
+        })}, 'Riwayat'),
+        h('button', {class: 'warn', onclick: act(async () => { await api('/finding-templates/' + x.id, {method: 'DELETE'}); reload(); })}, 'Hapus')))));
+    parts.push(h('div', {class: 'card'}, h('h2', {}, 'Pustaka templat temuan (berversi)'),
+      h('p', {class: 'muted'}, 'Hanya versi terbaru yang dipakai; riwayat versi tersimpan dan dapat dibuat ulang.'),
+      tpls.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Judul', 'Versi', 'Pemetaan standar', 'CVSS', ''].map(x => h('th', {}, x)))), h('tbody', {}, tplRows)) : h('p', {class: 'muted'}, 'Belum ada templat.')),
+    h('div', {class: 'card'}, h('h2', {}, 'Templat temuan baru'), field('Judul', t), field('Deskripsi', d), field('Dampak', i), field('Rekomendasi', r),
+      h('div', {class: 'row'}, field('Pemetaan standar', std), field('Referensi', stdRef), field('Kategori', stdCat)),
+      cv.root,
       h('div', {class: 'actions'}, h('button', {onclick: act(async () => {
-        await api('/finding-templates', {method: 'POST', body: {title: t.value, description: d.value, impact: i.value, recommendation: r.value, cvss_vector: cv.vector()}});
+        await api('/finding-templates', {method: 'POST', body: {title: t.value, description: d.value, impact: i.value, recommendation: r.value, cvss_vector: cv.vector(), standard: std.value, standard_ref: stdRef.value, category: stdCat.value}});
         toast('Templat ditambahkan'); reload();
       })}, 'Tambah'))));
   }

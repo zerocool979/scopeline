@@ -22,7 +22,7 @@ from .database import Base
 
 ROLES = ("admin", "lead", "tester", "reviewer", "writer")
 ENGAGEMENT_STATUS = ("draft", "active", "completed")
-FINDING_STATUS = ("open", "fixed", "retest_passed")
+FINDING_STATUS = ("open", "fixed", "retest_passed", "false_positive", "accepted_risk", "duplicate")
 REVIEW_STATUS = ("draft", "in_review", "approved", "changes_requested")
 RETEST_RESULT = ("passed", "failed", "partial")
 REPORT_KINDS = ("pretest", "retest", "executive_brief", "technical_appendix", "remediation_plan", "attestation")
@@ -178,6 +178,10 @@ class Finding(Base):
     poc_response = Column(Text, default="", nullable=False)
     poc_screenshot = Column(String(500), default="", nullable=False)
     poc_video = Column(String(500), default="", nullable=False)
+    cvss_custom_score = Column(Float, nullable=True)
+    cvss_custom_note = Column(String(500), default="", nullable=False)
+    status_reason = Column(Text, default="", nullable=False)
+    risk_accepted_until = Column(Date, nullable=True)
 
     evidence = relationship("Evidence", cascade="all, delete-orphan", order_by="Evidence.id",
                             foreign_keys="Evidence.finding_id", back_populates="finding")
@@ -232,6 +236,16 @@ class FindingTemplate(Base):
     recommendation = Column(Text, default="", nullable=False)
     cvss_vector = Column(String(512), nullable=False)
     cvss_version = Column(String(8), default="4.0", nullable=False)
+    standard = Column(String(64), default="", nullable=False)
+    standard_ref = Column(String(120), default="", nullable=False)
+    category = Column(String(64), default="", nullable=False)
+    version = Column(Integer, default=1, nullable=False)
+    family_id = Column(Integer, nullable=True)
+    is_latest = Column(Boolean, default=True, nullable=False)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=True)
+
+    created_by = relationship("User", foreign_keys=[created_by_id])
 
 
 class AuditLog(Base):
@@ -1206,10 +1220,15 @@ class SeverityOverride(Base):
     override_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     override_at = Column(DateTime, nullable=True)
     expiry_at = Column(DateTime, nullable=True)
+    status = Column(String(16), default="pending", nullable=False)
+    approved_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    review_note = Column(Text, default="", nullable=False)
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
     finding = relationship("Finding")
     override_by = relationship("User", foreign_keys=[override_by_id])
+    approved_by = relationship("User", foreign_keys=[approved_by_id])
 
 
 class FindingDuplicate(Base):
@@ -1266,6 +1285,23 @@ class EvidenceVault(Base):
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     evidence = relationship("Evidence")
+    logs = relationship("EvidenceVaultLog", cascade="all, delete-orphan",
+                        order_by="EvidenceVaultLog.id", back_populates="vault")
+
+
+class EvidenceVaultLog(Base):
+    """Jejak audit aktivitas evidence vault."""
+    __tablename__ = "evidence_vault_logs"
+    id = Column(Integer, primary_key=True)
+    vault_id = Column(Integer, ForeignKey("evidence_vaults.id", ondelete="CASCADE"), nullable=False, index=True)
+    evidence_id = Column(Integer, nullable=False, index=True)
+    action = Column(String(32), nullable=False)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    detail = Column(String(500), default="", nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+    vault = relationship("EvidenceVault", back_populates="logs")
+    actor = relationship("User", foreign_keys=[actor_id])
 
 
 class RemediationTicket(Base):

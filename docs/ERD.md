@@ -15,15 +15,6 @@ erDiagram
         int entity_id
         string detail
     }
-    finding_templates {
-        int id PK
-        string title
-        text description
-        text impact
-        text recommendation
-        string cvss_vector
-        string cvss_version
-    }
     skills {
         int id PK
         string name
@@ -72,6 +63,23 @@ erDiagram
         datetime roe_head_approved_at
         int program_id
         string status
+        int created_by_id FK
+        datetime created_at
+    }
+    finding_templates {
+        int id PK
+        string title
+        text description
+        text impact
+        text recommendation
+        string cvss_vector
+        string cvss_version
+        string standard
+        string standard_ref
+        string category
+        int version
+        int family_id
+        bool is_latest
         int created_by_id FK
         datetime created_at
     }
@@ -344,6 +352,10 @@ erDiagram
         text poc_response
         string poc_screenshot
         string poc_video
+        float cvss_custom_score
+        string cvss_custom_note
+        text status_reason
+        date risk_accepted_until
     }
     kickoff_items {
         int id PK
@@ -749,6 +761,10 @@ erDiagram
         int override_by_id FK
         datetime override_at
         datetime expiry_at
+        string status
+        int approved_by_id FK
+        datetime approved_at
+        text review_note
         datetime created_at
     }
     tickets {
@@ -862,12 +878,22 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+    evidence_vault_logs {
+        int id PK
+        int vault_id FK
+        int evidence_id
+        string action
+        int actor_id FK
+        string detail
+        datetime created_at
+    }
     users ||--o{ direct_messages : "sender_id -> users.id"
     users ||--o{ direct_messages : "recipient_id -> users.id"
     users ||--o{ engagements : "roe_approved_by_id -> users.id"
     users ||--o{ engagements : "roe_project_manager_approved_by_id -> users.id"
     users ||--o{ engagements : "roe_head_approved_by_id -> users.id"
     users ||--o{ engagements : "created_by_id -> users.id"
+    users ||--o{ finding_templates : "created_by_id -> users.id"
     users ||--o{ note_templates : "updated_by_id -> users.id"
     users ||--o{ notification_digests : "user_id -> users.id"
     users ||--o{ notification_preferences : "user_id -> users.id"
@@ -990,6 +1016,7 @@ erDiagram
     users ||--o{ retests : "tester_id -> users.id"
     findings ||--o{ severity_overrides : "finding_id -> findings.id"
     users ||--o{ severity_overrides : "override_by_id -> users.id"
+    users ||--o{ severity_overrides : "approved_by_id -> users.id"
     engagements ||--o{ tickets : "engagement_id -> engagements.id"
     users ||--o{ tickets : "reporter_id -> users.id"
     users ||--o{ tickets : "assignee_id -> users.id"
@@ -1014,4 +1041,6 @@ erDiagram
     evidence ||--o{ evidence_vaults : "evidence_id -> evidence.id"
     remediation_tickets ||--o{ remediation_rounds : "remediation_ticket_id -> remediation_tickets.id"
     users ||--o{ remediation_rounds : "tester_id -> users.id"
+    evidence_vaults ||--o{ evidence_vault_logs : "vault_id -> evidence_vaults.id"
+    users ||--o{ evidence_vault_logs : "actor_id -> users.id"
 ```

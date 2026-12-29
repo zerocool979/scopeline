@@ -172,7 +172,7 @@ async function step(name, fn) {
     s.set(s.q('#f-title'), 'SQL Injection pada login'); s.set(s.q('#f-desc'), 'Parameter username tidak disanitasi');
     s.set(s.q('#f-impact'), 'Pengambilalihan akun'); s.set(s.q('#f-rec'), 'Gunakan parameterized query');
     const selects = s.qa('select', s.q('#f-title').closest('.card'));
-    assert.equal(selects.length, 11, '11 Base metrics CVSS v4.0');
+    assert.equal(selects.length, 26, '11 metrik dasar + 15 metrik Threat/Environmental CVSS v4.0');
     for (const i of [5, 6, 7, 8, 9]) s.set(selects[i], 'H');
     await waitFor(() => s.q('.score')?.textContent === '9.9', 'skor CVSS 9.9');
     await s.click('Simpan'); await waitFor(() => s.q('h1')?.textContent.startsWith('F-001'), 'halaman temuan');
@@ -225,6 +225,71 @@ async function step(name, fn) {
     const stats = s.qa('.stat', s.q('#comparison')).map(x => [x.querySelector('span').textContent, x.querySelector('b').textContent]);
     assert.deepEqual(stats.find(x => x[0].startsWith('Tertutup')), ['Tertutup (lulus retest)', '1']);
     assert.ok(s.q('#rep-kind') && s.button('Unduh DOCX') && s.has('Templat aktif: bawaan'));
+  });
+
+  await step('Fase 3 UI: PoC tersimpan, vault checksum, override empat mata, relasi temuan', async () => {
+    const s = ctx.tester; s.go(ctx.findingHash); await s.see('PoC terstruktur');
+    const token = s.win.sessionStorage.getItem('scopeline_token');
+    assert.ok(token, 'token penguji tersedia');
+    const fid = ctx.findingHash.split('/').pop();
+
+    // PoC terstruktur + skor kustom disimpan lewat editor temuan
+    s.set(s.q('#f-poc-steps'), '1) Buka /login\n2) Kirim payload');
+    s.set(s.q('#f-poc-req'), 'POST /login HTTP/1.1'); s.set(s.q('#f-poc-res'), 'HTTP/1.1 302 Found');
+    s.set(s.q('#f-cust-score'), '8.8'); s.set(s.q('#f-cust-note'), 'Kriteria klien');
+    await s.click('Simpan'); await s.seeToast('Temuan disimpan');
+    s.go(ctx.findingHash); await waitFor(() => s.q('#f-poc-steps'), 'editor temuan dimuat ulang');
+    assert.equal(s.q('#f-poc-steps').value, '1) Buka /login\n2) Kirim payload');
+    assert.equal(s.q('#f-cust-score').value, '8.8');
+
+    // unggah bukti lewat API lalu vault menampilkan checksum dan log
+    const up = await api(`/findings/${fid}/evidence`, {method: 'POST', token,
+      form: (() => { const fd = new FormData(); fd.append('file', new Blob([Buffer.from('bukti-e2e')], {type: 'text/plain'}), 'bukti.txt'); return fd; })()});
+    const ev = up.evidence[up.evidence.length - 1];
+    s.go('#/'); await s.see('Dasbor'); s.go(ctx.findingHash);
+    await s.see('Evidence Vault');
+    await waitFor(() => s.q('#vault').textContent.includes(ev.filename), 'baris vault muncul');
+    assert.ok(s.q('#vault').textContent.includes('retensi 90 hr'), 'retensi tercatat');
+
+    // override severity empat mata: PM mengusulkan, Head menyetujui
+    const lead = ctx.lead; lead.go(ctx.findingHash); await lead.see('Override Severity');
+    const ovCard = lead.card('Override Severity');
+    lead.set(lead.label('Severity baru', ovCard), 'low');
+    lead.set(lead.label('Alasan (wajib)', ovCard), 'dampak terbatas di lingkungan uji');
+    await lead.click('Usulkan override', ovCard); await lead.seeToast('Usulan override dibuat');
+    await lead.see('Menunggu');
+    assert.ok(!lead.button('Setujui', ovCard), 'pembuat override tidak dapat menyetujui sendiri');
+    const head = ctx.reviewer; head.go('#/');
+    await waitFor(() => head.q('h1')?.textContent === 'Dasbor', 'dasbor termuat (heading, bukan nav)');
+    head.go(ctx.findingHash); await head.see('Override Severity');
+    // tunggu baris override muncul (render ulang setelah proposal PM)
+    await waitFor(() => head.text().includes('critical → low'), 'baris override pending di halaman head');
+    const ovCard2 = head.card('Override Severity');
+    await head.click('Setujui', ovCard2); await head.seeToast('Override disetujui');
+    await waitFor(() => head.q('#severity-overrides').textContent.includes('Disetujui'), 'override disetujui');
+    await waitFor(() => head.q('#severity-overrides').closest('.card, div').textContent.includes('Rendah'), 'severity berubah di badge');
+
+    // relasi antar temuan: buat temuan kedua lewat API lalu hubungkan via UI (hanya PM/Head)
+    const eid = ctx.engHash.split('/').pop();
+    const f2 = await api(`/engagements/${eid}/findings`, {method: 'POST', token,
+      body: {title: 'Temuan kedua e2e', description: 'd', impact: 'i', recommendation: 'r',
+        cvss_vector: 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:L/SI:L/SA:L'}});
+    s.go('#/'); await s.see('Dasbor'); s.go(ctx.findingHash);
+    assert.ok(!s.button('Tambah relasi'), 'penguji tidak dapat mengelola relasi');
+    const head2 = head;
+    head2.go('#/'); await waitFor(() => head2.q('h1')?.textContent === 'Dasbor', 'dasbor head');
+    head2.go(ctx.findingHash);
+    // temuan f2 baru dibuat; hanya render ulang yang memuatnya di dropdown tujuan
+    await waitFor(() => [...(head2.label('Temuan tujuan', head2.card('Relasi & Duplikat'))?.options || [])]
+      .some(o => o.value === String(f2.id)), 'temuan kedua di dropdown tujuan');
+    const relCard = head2.card('Relasi & Duplikat');
+    head2.set(head2.label('Tipe relasi', relCard), 'caused_by');
+    const targetSel = head2.label('Temuan tujuan', relCard);
+    targetSel.value = String(f2.id); targetSel.dispatchEvent(new head2.win.Event('change', {bubbles: true}));
+    await head2.click('Tambah relasi', relCard); await head2.seeToast('Relasi dibuat');
+    await waitFor(() => head2.text().includes('Disebabkan oleh: → #' + f2.id), 'relasi tampil di daftar');
+    await head2.click('Hapus', head2.card('Relasi & Duplikat')); await head2.seeToast('Relasi dihapus');
+    await waitFor(() => head2.card('Relasi & Duplikat').textContent.includes('Belum ada relasi'), 'relasi terhapus');
   });
 
   await step('Catatan Markdown: render aman (anti-XSS), versi, muat versi lama', async () => {
